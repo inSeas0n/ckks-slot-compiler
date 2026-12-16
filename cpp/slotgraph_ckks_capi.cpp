@@ -674,3 +674,385 @@ SG_API int32_t sg_execute_plan(
         return -2;
     }
 }
+
+// ============================================================================
+// Phase 2 Read-Only GPU Table, Switching-Key & Raw RLWE Export Bridge
+// ============================================================================
+
+SG_API int32_t sg_export_rns_tables(
+    void* handle,
+    uint64_t* out_qs,                 // [num_q + num_p]
+    uint64_t* out_q_inv_negs,         // [num_q + num_p]
+    uint64_t* out_r2_mod_qs,          // [num_q + num_p]
+    uint64_t* out_n_invs,             // [num_q + num_p]
+    uint64_t* out_n_inv_shoups,       // [num_q + num_p]
+    uint64_t* out_fwd_w,              // [(num_q + num_p) * n]
+    uint64_t* out_fwd_w_shoup,        // [(num_q + num_p) * n]
+    uint64_t* out_inv_w,              // [(num_q + num_p) * n]
+    uint64_t* out_inv_w_shoup,        // [(num_q + num_p) * n]
+    uint64_t* out_ntt_m1,             // [num_q * n]
+    uint64_t* out_ntt_m1_shoup,       // [num_q * n]
+    uint64_t* out_ntt_m2,             // [num_q * n]
+    uint64_t* out_ntt_m2_shoup,       // [num_q * n]
+    uint64_t* out_p_inv_mod_q,        // [num_q]
+    uint64_t* out_p_inv_mod_q_shoup,  // [num_q]
+    uint64_t* out_q_half_mod_j_top,   // [max_level]
+    uint64_t* out_q_inv_top,          // [max_level]
+    uint64_t* out_q_inv_shoup_top,    // [max_level]
+    uint32_t* out_digit_counts,       // [dnum]
+    uint32_t* out_digit_limbs_flat) { // [num_q]
+    if (!handle) return -1;
+    try {
+        const auto* h = static_cast<const SGHandle*>(handle);
+        const CKKSContext& ctx = *h->ctx;
+        const size_t n = ctx.n;
+        const size_t tot = ctx.total_limbs;
+        const size_t nq = ctx.num_q;
+        const size_t max_lv = ctx.profile.max_level();
+
+        for (size_t j = 0; j < tot; ++j) {
+            const NTTPlan& plan = *ctx.all_ntts[j];
+            if (out_qs) out_qs[j] = plan.mod.q;
+            if (out_q_inv_negs) out_q_inv_negs[j] = plan.mod.q_inv_neg;
+            if (out_r2_mod_qs) out_r2_mod_qs[j] = plan.mod.r2_mod_q;
+            if (out_n_invs) out_n_invs[j] = plan.n_inv;
+            if (out_n_inv_shoups) out_n_inv_shoups[j] = plan.n_inv_shoup;
+            if (out_fwd_w) std::memcpy(out_fwd_w + j * n, plan.fwd_w.data(), n * sizeof(uint64_t));
+            if (out_fwd_w_shoup) std::memcpy(out_fwd_w_shoup + j * n, plan.fwd_w_shoup.data(), n * sizeof(uint64_t));
+            if (out_inv_w) std::memcpy(out_inv_w + j * n, plan.inv_w.data(), n * sizeof(uint64_t));
+            if (out_inv_w_shoup) std::memcpy(out_inv_w_shoup + j * n, plan.inv_w_shoup.data(), n * sizeof(uint64_t));
+        }
+        for (size_t j = 0; j < nq; ++j) {
+            const NTTPlan& plan = ctx.q_ntts[j];
+            if (out_ntt_m1) std::memcpy(out_ntt_m1 + j * n, plan.ntt_m1.data(), n * sizeof(uint64_t));
+            if (out_ntt_m1_shoup) std::memcpy(out_ntt_m1_shoup + j * n, plan.ntt_m1_shoup.data(), n * sizeof(uint64_t));
+            if (out_ntt_m2) std::memcpy(out_ntt_m2 + j * n, plan.ntt_m2.data(), n * sizeof(uint64_t));
+            if (out_ntt_m2_shoup) std::memcpy(out_ntt_m2_shoup + j * n, plan.ntt_m2_shoup.data(), n * sizeof(uint64_t));
+            if (out_p_inv_mod_q) out_p_inv_mod_q[j] = ctx.p_inv_mod_q[j];
+            if (out_p_inv_mod_q_shoup) out_p_inv_mod_q_shoup[j] = ctx.p_inv_mod_q_shoup[j];
+        }
+        for (size_t j = 0; j < max_lv; ++j) {
+            if (out_q_half_mod_j_top) out_q_half_mod_j_top[j] = ctx.q_half_mod_j[max_lv][j];
+            if (out_q_inv_top) out_q_inv_top[j] = ctx.q_inv_table[max_lv][j];
+            if (out_q_inv_shoup_top) out_q_inv_shoup_top[j] = ctx.q_inv_shoup_table[max_lv][j];
+        }
+        size_t pos = 0;
+        for (size_t d = 0; d < ctx.num_digits; ++d) {
+            if (out_digit_counts) out_digit_counts[d] = static_cast<uint32_t>(ctx.digit_limbs[d].size());
+            for (size_t lj : ctx.digit_limbs[d]) {
+                if (out_digit_limbs_flat) out_digit_limbs_flat[pos] = static_cast<uint32_t>(lj);
+                ++pos;
+            }
+        }
+        return 0;
+    } catch (...) {
+        return -2;
+    }
+}
+
+// kind = 0 -> ModUp plan for (digit_idx, level); kind = 1 -> ModDown plan (P -> Q_full).
+// Pass null output arrays first to query out_sr and out_dr.
+SG_API int32_t sg_export_baseconv(
+    void* handle,
+    int32_t kind,
+    int32_t digit_idx,
+    int32_t level,
+    uint32_t* out_sr,
+    uint32_t* out_dr,
+    uint32_t* out_src_indices,        // [sr]
+    uint32_t* out_dst_ext_indices,    // [dr] (ext limb index in [0..level] U [level+1..level+num_p])
+    uint64_t* out_src_qs,             // [sr]
+    uint64_t* out_src_inv_hat,        // [sr]
+    uint64_t* out_src_inv_hat_shoup,  // [sr]
+    double* out_inv_src_q,            // [sr]
+    uint64_t* out_dst_qs,             // [dr]
+    uint64_t* out_dst_q_inv_negs,     // [dr]
+    uint64_t* out_hat_mod_dst_mont,   // [sr * dr]
+    uint64_t* out_m_mod_dst_mont) {   // [dr]
+    if (!handle || !out_sr || !out_dr) return -1;
+    try {
+        const auto* h = static_cast<const SGHandle*>(handle);
+        const CKKSContext& ctx = *h->ctx;
+        const size_t lv = (level < 0) ? ctx.profile.max_level() : static_cast<size_t>(level);
+        if (lv > ctx.profile.max_level()) return -1;
+        const size_t q_cnt = lv + 1;
+
+        std::vector<uint32_t> src_idx;
+        std::vector<uint32_t> dst_ext_idx;
+        const BaseConvPlan* plan_ptr = nullptr;
+        BaseConvPlan tmp_plan;
+
+        if (kind == 0) {
+            if (digit_idx < 0 || static_cast<size_t>(digit_idx) >= ctx.num_digits) return -1;
+            std::vector<bool> is_src(q_cnt, false);
+            std::vector<Modulus> src_mods;
+            for (size_t lj : ctx.digit_limbs[static_cast<size_t>(digit_idx)]) {
+                if (lj <= lv) {
+                    is_src[lj] = true;
+                    src_idx.push_back(static_cast<uint32_t>(lj));
+                    src_mods.push_back(ctx.q_mods[lj]);
+                }
+            }
+            std::vector<Modulus> dst_mods;
+            for (size_t j = 0; j < q_cnt; ++j) {
+                if (!is_src[j]) {
+                    dst_ext_idx.push_back(static_cast<uint32_t>(j));
+                    dst_mods.push_back(ctx.q_mods[j]);
+                }
+            }
+            for (size_t k = 0; k < ctx.num_p; ++k) {
+                dst_ext_idx.push_back(static_cast<uint32_t>(q_cnt + k));
+                dst_mods.push_back(ctx.p_mods[k]);
+            }
+            tmp_plan = BaseConvPlan(src_mods, dst_mods);
+            plan_ptr = &tmp_plan;
+        } else if (kind == 1) {
+            for (size_t k = 0; k < ctx.num_p; ++k) src_idx.push_back(static_cast<uint32_t>(q_cnt + k));
+            for (size_t j = 0; j < ctx.num_q; ++j) dst_ext_idx.push_back(static_cast<uint32_t>(j));
+            plan_ptr = &ctx.moddown_bconv;
+        } else {
+            return -1;
+        }
+
+        const BaseConvPlan& plan = *plan_ptr;
+        const size_t sr = plan.src_mods.size();
+        const size_t dr = plan.dst_mods.size();
+        *out_sr = static_cast<uint32_t>(sr);
+        *out_dr = static_cast<uint32_t>(dr);
+
+        if (out_src_indices) std::memcpy(out_src_indices, src_idx.data(), sr * sizeof(uint32_t));
+        if (out_dst_ext_indices) std::memcpy(out_dst_ext_indices, dst_ext_idx.data(), dr * sizeof(uint32_t));
+        if (out_src_qs) {
+            for (size_t i = 0; i < sr; ++i) out_src_qs[i] = plan.src_mods[i].q;
+        }
+        if (out_src_inv_hat) std::memcpy(out_src_inv_hat, plan.src_inv_hat.data(), sr * sizeof(uint64_t));
+        if (out_src_inv_hat_shoup) std::memcpy(out_src_inv_hat_shoup, plan.src_inv_hat_shoup.data(), sr * sizeof(uint64_t));
+        if (out_inv_src_q) std::memcpy(out_inv_src_q, plan.inv_src_q.data(), sr * sizeof(double));
+        if (out_dst_qs) {
+            for (size_t j = 0; j < dr; ++j) out_dst_qs[j] = plan.dst_mods[j].q;
+        }
+        if (out_dst_q_inv_negs) {
+            for (size_t j = 0; j < dr; ++j) out_dst_q_inv_negs[j] = plan.dst_mods[j].q_inv_neg;
+        }
+        if (out_hat_mod_dst_mont) {
+            std::memcpy(out_hat_mod_dst_mont, plan.hat_mod_dst_mont.data(), sr * dr * sizeof(uint64_t));
+        }
+        if (out_m_mod_dst_mont) {
+            for (size_t j = 0; j < dr; ++j) {
+                out_m_mod_dst_mont[j] = plan.dst_mods[j].to_mont(plan.m_mod_dst[j]);
+            }
+        }
+        return 0;
+    } catch (...) {
+        return -2;
+    }
+}
+
+// key_kind: 0 = relin, 1 = conj, 2 = rot(rot_step).
+// Exports [dnum * ext_limbs * n] keys sliced for `level` (ext_limbs = level+1 + num_p) + galois_perm[n].
+SG_API int32_t sg_export_switch_key(
+    void* handle,
+    int32_t key_kind,
+    int32_t rot_step,
+    int32_t level,
+    uint64_t* out_b_mont,
+    uint64_t* out_a_mont,
+    uint32_t* out_galois_perm) {
+    if (!handle) return -1;
+    try {
+        auto* h = static_cast<SGHandle*>(handle);
+        const CKKSContext& ctx = *h->ctx;
+        const size_t n = ctx.n;
+        const size_t lv = (level < 0) ? ctx.profile.max_level() : static_cast<size_t>(level);
+        if (lv > ctx.profile.max_level()) return -1;
+        const size_t q_cnt = lv + 1;
+        const size_t ext_limbs = q_cnt + ctx.num_p;
+
+        const SwitchingKey* key_ptr = nullptr;
+        uint64_t g = 0;
+        if (key_kind == 0) {
+            key_ptr = &h->ks->relin_key;
+        } else if (key_kind == 1) {
+            key_ptr = &h->ks->conj_key;
+            g = ctx.conj_galois_elt();
+        } else if (key_kind == 2) {
+            const int norm = ((rot_step % static_cast<int>(ctx.slots)) + static_cast<int>(ctx.slots)) %
+                             static_cast<int>(ctx.slots);
+            if (norm == 0) return -1;
+            h->ks->ensure_rot_key(norm, h->sk);
+            key_ptr = &h->ks->rot_keys.at(norm);
+            g = ctx.rotation_galois_elt(norm);
+        } else {
+            return -1;
+        }
+
+        const SwitchingKey& key = *key_ptr;
+        const size_t digit_stride = ext_limbs * n;
+        for (size_t d = 0; d < ctx.num_digits; ++d) {
+            for (size_t ext_j = 0; ext_j < ext_limbs; ++ext_j) {
+                const size_t key_j = (ext_j < q_cnt) ? ext_j : (ctx.num_q + (ext_j - q_cnt));
+                if (out_b_mont) {
+                    std::memcpy(
+                        out_b_mont + d * digit_stride + ext_j * n,
+                        key.b_mont[d].limb(key_j),
+                        n * sizeof(uint64_t));
+                }
+                if (out_a_mont) {
+                    std::memcpy(
+                        out_a_mont + d * digit_stride + ext_j * n,
+                        key.a_mont[d].limb(key_j),
+                        n * sizeof(uint64_t));
+                }
+            }
+        }
+        if (out_galois_perm) {
+            if (g == 0) {
+                for (size_t i = 0; i < n; ++i) out_galois_perm[i] = static_cast<uint32_t>(i);
+            } else {
+                const auto& perm = ctx.get_galois_perm(g);
+                for (size_t i = 0; i < n; ++i) out_galois_perm[i] = static_cast<uint32_t>(perm[i]);
+            }
+        }
+        return 0;
+    } catch (...) {
+        return -2;
+    }
+}
+
+SG_API int32_t sg_encrypt_raw_ct(
+    void* handle,
+    int32_t dim,
+    const double* re_in,
+    const double* im_in,
+    int32_t level,
+    uint64_t seed,
+    uint64_t* out_c0,
+    uint64_t* out_c1,
+    double* out_scale) {
+    if (!handle || dim <= 0 || !re_in || !out_c0 || !out_c1) return -1;
+    try {
+        const auto* h = static_cast<const SGHandle*>(handle);
+        const CKKSContext& ctx = *h->ctx;
+        const size_t lv = (level < 0) ? ctx.profile.max_level() : static_cast<size_t>(level);
+        if (lv > ctx.profile.max_level()) return -1;
+
+        std::vector<std::complex<double>> v(static_cast<size_t>(dim));
+        for (int32_t i = 0; i < dim; ++i) {
+            v[static_cast<size_t>(i)] = {re_in[i], im_in ? im_in[i] : 0.0};
+        }
+        const Ciphertext ct = ctx.encrypt(tile_slots(v, ctx.slots), h->sk, seed, lv);
+        const size_t sz = (lv + 1) * ctx.n * sizeof(uint64_t);
+        std::memcpy(out_c0, ct.c0.data.data(), sz);
+        std::memcpy(out_c1, ct.c1.data.data(), sz);
+        if (out_scale) *out_scale = ct.scale;
+        return 0;
+    } catch (...) {
+        return -2;
+    }
+}
+
+SG_API int32_t sg_decrypt_raw_ct(
+    void* handle,
+    int32_t level,
+    double scale,
+    const uint64_t* c0_in,
+    const uint64_t* c1_in,
+    int32_t dim,
+    double* out_re,
+    double* out_im) {
+    if (!handle || level < 0 || !c0_in || !c1_in || dim <= 0) return -1;
+    try {
+        const auto* h = static_cast<const SGHandle*>(handle);
+        const CKKSContext& ctx = *h->ctx;
+        const size_t lv = static_cast<size_t>(level);
+        if (lv > ctx.profile.max_level()) return -1;
+
+        Ciphertext ct;
+        ct.level = lv;
+        ct.scale = scale;
+        ct.c0 = PolyRNS(ctx.n, lv + 1, true);
+        ct.c1 = PolyRNS(ctx.n, lv + 1, true);
+        const size_t sz = (lv + 1) * ctx.n * sizeof(uint64_t);
+        std::memcpy(ct.c0.data.data(), c0_in, sz);
+        std::memcpy(ct.c1.data.data(), c1_in, sz);
+        const auto dec = ctx.decrypt(ct, h->sk);
+        for (int32_t i = 0; i < dim; ++i) {
+            if (out_re) out_re[i] = dec[static_cast<size_t>(i)].real();
+            if (out_im) out_im[i] = dec[static_cast<size_t>(i)].imag();
+        }
+        return 0;
+    } catch (...) {
+        return -2;
+    }
+}
+
+// Run exact C++ AVX-512IFMA RLWE reference op on raw limbs for bit-exact GPU-vs-CPU parity!
+// op_kind: 0=ROT(rot_step), 1=CONJ, 2=HMULT_RESCALE, 3=DSQ(a, conj(a)=b), 4=CROSSPROD_B(a, conj(a)=b).
+SG_API int32_t sg_cpu_reference_op(
+    void* handle,
+    int32_t op_kind,
+    int32_t level,
+    double scale_a,
+    const uint64_t* a0,
+    const uint64_t* a1,
+    double scale_b,
+    const uint64_t* b0,
+    const uint64_t* b1,
+    int32_t rot_step,
+    uint64_t* out_c0,
+    uint64_t* out_c1,
+    int32_t* out_level,
+    double* out_scale) {
+    if (!handle || level < 0 || !a0 || !a1 || !out_c0 || !out_c1) return -1;
+    try {
+        auto* h = static_cast<SGHandle*>(handle);
+        const CKKSContext& ctx = *h->ctx;
+        const size_t lv = static_cast<size_t>(level);
+        const size_t q_cnt = lv + 1;
+        const size_t sz = q_cnt * ctx.n * sizeof(uint64_t);
+
+        Ciphertext cta;
+        cta.level = lv;
+        cta.scale = scale_a;
+        cta.c0 = PolyRNS(ctx.n, q_cnt, true);
+        cta.c1 = PolyRNS(ctx.n, q_cnt, true);
+        std::memcpy(cta.c0.data.data(), a0, sz);
+        std::memcpy(cta.c1.data.data(), a1, sz);
+
+        Ciphertext ctb;
+        if (b0 && b1) {
+            ctb.level = lv;
+            ctb.scale = scale_b;
+            ctb.c0 = PolyRNS(ctx.n, q_cnt, true);
+            ctb.c1 = PolyRNS(ctx.n, q_cnt, true);
+            std::memcpy(ctb.c0.data.data(), b0, sz);
+            std::memcpy(ctb.c1.data.data(), b1, sz);
+        }
+
+        Ciphertext res;
+        OpCounters cnt;
+        if (op_kind == 0) {
+            h->ks->ensure_rot_key(rot_step, h->sk);
+            res = h->ks->rotate(cta, rot_step);
+        } else if (op_kind == 1) {
+            res = h->ks->conjugate(cta);
+        } else if (op_kind == 2) {
+            res = h->ks->hmult_and_rescale(cta, ctb);
+        } else if (op_kind == 3) {
+            res = h->eng->dsq(cta, ctb, &cnt, true);
+        } else if (op_kind == 4) {
+            res = h->eng->cross_prod_b(cta, ctb, &cnt, true);
+        } else {
+            return -1;
+        }
+
+        const size_t out_sz = (res.level + 1) * ctx.n * sizeof(uint64_t);
+        std::memcpy(out_c0, res.c0.data.data(), out_sz);
+        std::memcpy(out_c1, res.c1.data.data(), out_sz);
+        if (out_level) *out_level = static_cast<int32_t>(res.level);
+        if (out_scale) *out_scale = res.scale;
+        return 0;
+    } catch (...) {
+        return -2;
+    }
+}

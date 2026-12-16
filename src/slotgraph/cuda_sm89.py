@@ -41,6 +41,15 @@ EXPECTED_KERNEL_NAMES: tuple[str, ...] = (
     "rns_keyswitch_inner_kernel",
     "rns_dsq_pre_kernel",
     "rns_crossprod_post_kernel",
+    "ntt_fwd_shared_top_kernel",
+    "ntt_fwd_shared_bot_kernel",
+    "ntt_inv_shared_bot_kernel",
+    "ntt_inv_shared_top_kernel",
+    "rns_base_conv_signed_kernel",
+    "rns_rescale_prepare_kernel",
+    "rns_rescale_finish_kernel",
+    "rns_tensor_mul_kernel",
+    "rns_galois_perm_kernel",
 )
 
 
@@ -55,6 +64,7 @@ class NVRTCCompileResult:
     log: str
     kernels_present: tuple[str, ...]
     nvrtc_path: str
+    cubin: bytes = b""
 
 
 @dataclass(frozen=True)
@@ -186,10 +196,15 @@ def compile_cuda_sm89_nvrtc(
 
         cubin_bytes = 0
         ptx_bytes = 0
+        cubin_raw = b""
         if comp_rc == 0:
             cb_sz = ctypes.c_size_t(0)
             if int(nvrtc.nvrtcGetCUBINSize(prog, ctypes.byref(cb_sz))) == 0:
                 cubin_bytes = int(cb_sz.value)
+                if cubin_bytes > 0:
+                    cb_buf = ctypes.create_string_buffer(cubin_bytes)
+                    if int(nvrtc.nvrtcGetCUBIN(prog, cb_buf)) == 0:
+                        cubin_raw = cb_buf.raw
             px_sz = ctypes.c_size_t(0)
             if int(nvrtc.nvrtcGetPTXSize(prog, ctypes.byref(px_sz))) == 0:
                 ptx_bytes = int(px_sz.value)
@@ -205,6 +220,7 @@ def compile_cuda_sm89_nvrtc(
             log=log_str,
             kernels_present=present,
             nvrtc_path=str(nvrtc_path),
+            cubin=cubin_raw,
         )
     finally:
         nvrtc.nvrtcDestroyProgram(ctypes.byref(prog))

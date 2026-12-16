@@ -105,7 +105,7 @@ def build_hero_svg(dark: bool, report: dict[str, Any]) -> str:
         (
             "CROSS-ISA & ZERO-HEADER CUDA SM_89",
             "0 / 10,000 Mismatches",
-            "Scalar == AVX-512IFMA bit-exact · 12 sm_89 NVRTC kernels (0 #inc)",
+            "Scalar == AVX-512IFMA bit-exact · 21 sm_89 NVRTC kernels (0 #inc)",
             t["amber"],
             t["amber_soft"],
         ),

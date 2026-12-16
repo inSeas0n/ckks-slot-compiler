@@ -203,7 +203,7 @@ def audit_cuda_nvrtc_cpu() -> tuple[bool, list[str]]:
     if (
         not res.ok
         or res.include_count != 0
-        or len(res.kernels_present) < 12
+        or len(res.kernels_present) < 21
         or res.cubin_bytes <= 0
         or res.ptx_bytes <= 0
     ):
@@ -248,7 +248,7 @@ def audit_manifests() -> tuple[bool, list[str]]:
             if (
                 not data.get("nvrtc_ok")
                 or int(data.get("include_count", -1)) != 0
-                or len(data.get("kernels_compiled", [])) < 12
+                or len(data.get("kernels_compiled", [])) < 21
             ):
                 ok = False
                 messages.append(f"FAIL {rel}: invalid NVRTC compile summary")

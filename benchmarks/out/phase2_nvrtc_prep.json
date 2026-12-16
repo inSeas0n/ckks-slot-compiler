@@ -4,9 +4,9 @@
   "arch": "sm_89",
   "include_count": 0,
   "nvrtc_ok": true,
-  "cubin_bytes": 38888,
-  "ptx_bytes": 33111,
-  "compile_ms": 607.74,
+  "cubin_bytes": 119136,
+  "ptx_bytes": 115098,
+  "compile_ms": 612.49,
   "kernels_compiled": [
     "ntt_fwd_stage_kernel",
     "ntt_fwd_finalize_kernel",
@@ -19,7 +19,16 @@
     "rns_mul_shoup_vec_kernel",
     "rns_keyswitch_inner_kernel",
     "rns_dsq_pre_kernel",
-    "rns_crossprod_post_kernel"
+    "rns_crossprod_post_kernel",
+    "ntt_fwd_shared_top_kernel",
+    "ntt_fwd_shared_bot_kernel",
+    "ntt_inv_shared_bot_kernel",
+    "ntt_inv_shared_top_kernel",
+    "rns_base_conv_signed_kernel",
+    "rns_rescale_prepare_kernel",
+    "rns_rescale_finish_kernel",
+    "rns_tensor_mul_kernel",
+    "rns_galois_perm_kernel"
   ],
   "compiler_log": ""
 }

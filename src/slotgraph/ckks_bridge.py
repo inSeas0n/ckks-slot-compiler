@@ -224,6 +224,70 @@ class DecryptedRunResult:
     counters: OpCounters
 
 
+@dataclass(frozen=True)
+class ExportedRNSTables:
+    ring_degree: int
+    num_q: int
+    num_p: int
+    dnum: int
+    max_level: int
+    qs: np.ndarray
+    q_inv_negs: np.ndarray
+    r2_mod_qs: np.ndarray
+    n_invs: np.ndarray
+    n_inv_shoups: np.ndarray
+    fwd_w: np.ndarray
+    fwd_w_shoup: np.ndarray
+    inv_w: np.ndarray
+    inv_w_shoup: np.ndarray
+    ntt_m1: np.ndarray
+    ntt_m1_shoup: np.ndarray
+    ntt_m2: np.ndarray
+    ntt_m2_shoup: np.ndarray
+    p_inv_mod_q: np.ndarray
+    p_inv_mod_q_shoup: np.ndarray
+    q_half_mod_j_top: np.ndarray
+    q_inv_top: np.ndarray
+    q_inv_shoup_top: np.ndarray
+    digit_limbs: tuple[tuple[int, ...], ...]
+
+
+@dataclass(frozen=True)
+class ExportedBaseConv:
+    sr: int
+    dr: int
+    src_indices: np.ndarray
+    dst_ext_indices: np.ndarray
+    src_qs: np.ndarray
+    src_inv_hat: np.ndarray
+    src_inv_hat_shoup: np.ndarray
+    inv_src_q: np.ndarray
+    dst_qs: np.ndarray
+    dst_q_inv_negs: np.ndarray
+    hat_mod_dst_mont: np.ndarray
+    m_mod_dst_mont: np.ndarray
+
+
+@dataclass(frozen=True)
+class ExportedSwitchKey:
+    key_kind: int
+    rot_step: int
+    level: int
+    dnum: int
+    ext_limbs: int
+    b_mont: np.ndarray
+    a_mont: np.ndarray
+    galois_perm: np.ndarray
+
+
+@dataclass(frozen=True)
+class RawCiphertext:
+    level: int
+    scale: float
+    c0: np.ndarray
+    c1: np.ndarray
+
+
 def _counters_from_c(c: _SGOpCountersC) -> OpCounters:
     return OpCounters(
         rotations=int(c.rotations),
@@ -257,6 +321,8 @@ class SlotGraphCKKSLib:
 
         p_dbl = ctypes.POINTER(ctypes.c_double)
         p_i32 = ctypes.POINTER(ctypes.c_int32)
+        p_u32 = ctypes.POINTER(ctypes.c_uint32)
+        p_u64 = ctypes.POINTER(ctypes.c_uint64)
 
         lib.sg_cpu_has_avx512ifma.argtypes = []
         lib.sg_cpu_has_avx512ifma.restype = ctypes.c_int32
@@ -356,6 +422,105 @@ class SlotGraphCKKSLib:
             ctypes.POINTER(_SGOpCountersC),
         ]
         lib.sg_execute_plan.restype = ctypes.c_int32
+
+        lib.sg_export_rns_tables.argtypes = [
+            ctypes.c_void_p,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u32,
+            p_u32,
+        ]
+        lib.sg_export_rns_tables.restype = ctypes.c_int32
+
+        lib.sg_export_baseconv.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int32,
+            ctypes.c_int32,
+            ctypes.c_int32,
+            p_u32,
+            p_u32,
+            p_u32,
+            p_u32,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_dbl,
+            p_u64,
+            p_u64,
+            p_u64,
+            p_u64,
+        ]
+        lib.sg_export_baseconv.restype = ctypes.c_int32
+
+        lib.sg_export_switch_key.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int32,
+            ctypes.c_int32,
+            ctypes.c_int32,
+            p_u64,
+            p_u64,
+            p_u32,
+        ]
+        lib.sg_export_switch_key.restype = ctypes.c_int32
+
+        lib.sg_encrypt_raw_ct.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int32,
+            p_dbl,
+            p_dbl,
+            ctypes.c_int32,
+            ctypes.c_uint64,
+            p_u64,
+            p_u64,
+            p_dbl,
+        ]
+        lib.sg_encrypt_raw_ct.restype = ctypes.c_int32
+
+        lib.sg_decrypt_raw_ct.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int32,
+            ctypes.c_double,
+            p_u64,
+            p_u64,
+            ctypes.c_int32,
+            p_dbl,
+            p_dbl,
+        ]
+        lib.sg_decrypt_raw_ct.restype = ctypes.c_int32
+
+        lib.sg_cpu_reference_op.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_int32,
+            ctypes.c_int32,
+            ctypes.c_double,
+            p_u64,
+            p_u64,
+            ctypes.c_double,
+            p_u64,
+            p_u64,
+            ctypes.c_int32,
+            p_u64,
+            p_u64,
+            p_i32,
+            p_dbl,
+        ]
+        lib.sg_cpu_reference_op.restype = ctypes.c_int32
 
     def cpu_has_avx512ifma(self) -> bool:
         return bool(self._lib.sg_cpu_has_avx512ifma())
@@ -675,6 +840,329 @@ class CKKSRuntime:
             dec_re=dec_re,
             dec_im=dec_im,
             counters=_counters_from_c(cnt),
+        )
+
+    def export_rns_tables(self) -> ExportedRNSTables:
+        """Export exact C++ primes, Harvey twiddles, Phase-M NTTs, and rescale tables for GPU."""
+        inf = self.info()
+        n = inf.ring_degree
+        nq = inf.num_q
+        np_ = inf.num_p
+        tot = nq + np_
+        max_lv = inf.max_level
+        dnum = inf.dnum
+
+        def _u64(shape: tuple[int, ...]) -> tuple[np.ndarray, Any]:
+            arr = np.zeros(shape, dtype=np.uint64)
+            return arr, arr.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64))
+
+        def _u32(shape: tuple[int, ...]) -> tuple[np.ndarray, Any]:
+            arr = np.zeros(shape, dtype=np.uint32)
+            return arr, arr.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32))
+
+        qs, p_qs = _u64((tot,))
+        q_inv_negs, p_qi = _u64((tot,))
+        r2_mod_qs, p_r2 = _u64((tot,))
+        n_invs, p_ni = _u64((tot,))
+        n_inv_shoups, p_nis = _u64((tot,))
+        fwd_w, p_fw = _u64((tot, n))
+        fwd_w_shoup, p_fws = _u64((tot, n))
+        inv_w, p_iw = _u64((tot, n))
+        inv_w_shoup, p_iws = _u64((tot, n))
+        ntt_m1, p_m1 = _u64((nq, n))
+        ntt_m1_shoup, p_m1s = _u64((nq, n))
+        ntt_m2, p_m2 = _u64((nq, n))
+        ntt_m2_shoup, p_m2s = _u64((nq, n))
+        p_inv_mod_q, p_pinv = _u64((nq,))
+        p_inv_mod_q_shoup, p_pinvs = _u64((nq,))
+        q_half_mod_j_top, p_qhalf = _u64((max_lv,))
+        q_inv_top, p_qinv = _u64((max_lv,))
+        q_inv_shoup_top, p_qinvs = _u64((max_lv,))
+        digit_counts, p_dc = _u32((dnum,))
+        digit_flat, p_df = _u32((nq,))
+
+        rc = int(
+            self._lib._lib.sg_export_rns_tables(
+                self._handle,
+                p_qs,
+                p_qi,
+                p_r2,
+                p_ni,
+                p_nis,
+                p_fw,
+                p_fws,
+                p_iw,
+                p_iws,
+                p_m1,
+                p_m1s,
+                p_m2,
+                p_m2s,
+                p_pinv,
+                p_pinvs,
+                p_qhalf,
+                p_qinv,
+                p_qinvs,
+                p_dc,
+                p_df,
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"sg_export_rns_tables failed: {rc}")
+
+        digits: list[tuple[int, ...]] = []
+        pos = 0
+        for c in digit_counts.tolist():
+            digits.append(tuple(int(x) for x in digit_flat[pos : pos + int(c)].tolist()))
+            pos += int(c)
+
+        return ExportedRNSTables(
+            ring_degree=n,
+            num_q=nq,
+            num_p=np_,
+            dnum=dnum,
+            max_level=max_lv,
+            qs=qs,
+            q_inv_negs=q_inv_negs,
+            r2_mod_qs=r2_mod_qs,
+            n_invs=n_invs,
+            n_inv_shoups=n_inv_shoups,
+            fwd_w=fwd_w,
+            fwd_w_shoup=fwd_w_shoup,
+            inv_w=inv_w,
+            inv_w_shoup=inv_w_shoup,
+            ntt_m1=ntt_m1,
+            ntt_m1_shoup=ntt_m1_shoup,
+            ntt_m2=ntt_m2,
+            ntt_m2_shoup=ntt_m2_shoup,
+            p_inv_mod_q=p_inv_mod_q,
+            p_inv_mod_q_shoup=p_inv_mod_q_shoup,
+            q_half_mod_j_top=q_half_mod_j_top,
+            q_inv_top=q_inv_top,
+            q_inv_shoup_top=q_inv_shoup_top,
+            digit_limbs=tuple(digits),
+        )
+
+    def export_baseconv(self, *, kind: int, digit_idx: int = 0, level: int = -1) -> ExportedBaseConv:
+        """Export HPS BaseConvPlan (`kind=0` ModUp for digit, `kind=1` ModDown P -> Q)."""
+        sr_c = ctypes.c_uint32(0)
+        dr_c = ctypes.c_uint32(0)
+        null_u32 = ctypes.POINTER(ctypes.c_uint32)()
+        null_u64 = ctypes.POINTER(ctypes.c_uint64)()
+        null_dbl = ctypes.POINTER(ctypes.c_double)()
+        rc = int(
+            self._lib._lib.sg_export_baseconv(
+                self._handle,
+                int(kind),
+                int(digit_idx),
+                int(level),
+                ctypes.byref(sr_c),
+                ctypes.byref(dr_c),
+                null_u32,
+                null_u32,
+                null_u64,
+                null_u64,
+                null_u64,
+                null_dbl,
+                null_u64,
+                null_u64,
+                null_u64,
+                null_u64,
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"sg_export_baseconv size query failed: {rc}")
+        sr, dr = int(sr_c.value), int(dr_c.value)
+        src_idx = np.zeros(sr, dtype=np.uint32)
+        dst_idx = np.zeros(dr, dtype=np.uint32)
+        src_qs = np.zeros(sr, dtype=np.uint64)
+        src_ih = np.zeros(sr, dtype=np.uint64)
+        src_ihs = np.zeros(sr, dtype=np.uint64)
+        inv_sq = np.zeros(sr, dtype=np.float64)
+        dst_qs = np.zeros(dr, dtype=np.uint64)
+        dst_qin = np.zeros(dr, dtype=np.uint64)
+        hat_m = np.zeros((sr, dr), dtype=np.uint64)
+        m_m = np.zeros(dr, dtype=np.uint64)
+
+        rc = int(
+            self._lib._lib.sg_export_baseconv(
+                self._handle,
+                int(kind),
+                int(digit_idx),
+                int(level),
+                ctypes.byref(sr_c),
+                ctypes.byref(dr_c),
+                src_idx.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)),
+                dst_idx.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)),
+                src_qs.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                src_ih.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                src_ihs.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                inv_sq.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                dst_qs.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                dst_qin.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                hat_m.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                m_m.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"sg_export_baseconv failed: {rc}")
+        return ExportedBaseConv(
+            sr=sr,
+            dr=dr,
+            src_indices=src_idx,
+            dst_ext_indices=dst_idx,
+            src_qs=src_qs,
+            src_inv_hat=src_ih,
+            src_inv_hat_shoup=src_ihs,
+            inv_src_q=inv_sq,
+            dst_qs=dst_qs,
+            dst_q_inv_negs=dst_qin,
+            hat_mod_dst_mont=hat_m,
+            m_mod_dst_mont=m_m,
+        )
+
+    def export_switch_key(self, *, key_kind: int, rot_step: int = 0, level: int = -1) -> ExportedSwitchKey:
+        """Export switching key (`0=relin`, `1=conj`, `2=rot`) and NTT Galois permutation."""
+        inf = self.info()
+        lv = inf.max_level if level < 0 else level
+        ext_limbs = (lv + 1) + inf.num_p
+        n = inf.ring_degree
+        b_mont = np.zeros((inf.dnum, ext_limbs, n), dtype=np.uint64)
+        a_mont = np.zeros((inf.dnum, ext_limbs, n), dtype=np.uint64)
+        perm = np.zeros(n, dtype=np.uint32)
+        rc = int(
+            self._lib._lib.sg_export_switch_key(
+                self._handle,
+                int(key_kind),
+                int(rot_step),
+                int(lv),
+                b_mont.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                a_mont.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                perm.ctypes.data_as(ctypes.POINTER(ctypes.c_uint32)),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"sg_export_switch_key failed: {rc}")
+        return ExportedSwitchKey(
+            key_kind=key_kind,
+            rot_step=rot_step,
+            level=lv,
+            dnum=inf.dnum,
+            ext_limbs=ext_limbs,
+            b_mont=b_mont,
+            a_mont=a_mont,
+            galois_perm=perm,
+        )
+
+    def encrypt_raw_ct(
+        self,
+        re_in: np.ndarray,
+        im_in: np.ndarray | None = None,
+        *,
+        level: int = -1,
+        seed: int = 4242,
+    ) -> RawCiphertext:
+        """Encrypt slots into raw NTT RNS limbs `(c0, c1)` using the real RLWE secret key."""
+        inf = self.info()
+        lv = inf.max_level if level < 0 else level
+        re_arr, p_re = _as_c_f64(re_in)
+        if im_in is not None:
+            _im, p_im = _as_c_f64(im_in)
+        else:
+            _im, p_im = None, ctypes.POINTER(ctypes.c_double)()
+        c0 = np.zeros((lv + 1, inf.ring_degree), dtype=np.uint64)
+        c1 = np.zeros((lv + 1, inf.ring_degree), dtype=np.uint64)
+        scale = ctypes.c_double(0.0)
+        rc = int(
+            self._lib._lib.sg_encrypt_raw_ct(
+                self._handle,
+                int(re_arr.shape[0]),
+                p_re,
+                p_im,
+                int(lv),
+                int(seed),
+                c0.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                c1.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                ctypes.byref(scale),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"sg_encrypt_raw_ct failed: {rc}")
+        return RawCiphertext(level=lv, scale=float(scale.value), c0=c0, c1=c1)
+
+    def decrypt_raw_ct(self, ct: RawCiphertext, dim: int) -> tuple[np.ndarray, np.ndarray]:
+        """Decrypt raw NTT RNS limbs `(c0, c1)` with the live RLWE secret key."""
+        c0 = np.ascontiguousarray(ct.c0, dtype=np.uint64)
+        c1 = np.ascontiguousarray(ct.c1, dtype=np.uint64)
+        out_re = np.zeros(dim, dtype=np.float64)
+        out_im = np.zeros(dim, dtype=np.float64)
+        rc = int(
+            self._lib._lib.sg_decrypt_raw_ct(
+                self._handle,
+                int(ct.level),
+                float(ct.scale),
+                c0.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                c1.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                int(dim),
+                out_re.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                out_im.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"sg_decrypt_raw_ct failed: {rc}")
+        return out_re, out_im
+
+    def cpu_reference_op(
+        self,
+        op_kind: int,
+        ct_a: RawCiphertext,
+        ct_b: RawCiphertext | None = None,
+        *,
+        rot_step: int = 1,
+    ) -> RawCiphertext:
+        """Run exact C++ AVX-512IFMA RLWE op (`0=ROT`, `1=CONJ`, `2=HMULT`, `3=DSQ`, `4=XPROD_B`)."""
+        inf = self.info()
+        a0 = np.ascontiguousarray(ct_a.c0, dtype=np.uint64)
+        a1 = np.ascontiguousarray(ct_a.c1, dtype=np.uint64)
+        if ct_b is not None:
+            b0 = np.ascontiguousarray(ct_b.c0, dtype=np.uint64)
+            b1 = np.ascontiguousarray(ct_b.c1, dtype=np.uint64)
+            p_b0 = b0.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64))
+            p_b1 = b1.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64))
+            scale_b = float(ct_b.scale)
+        else:
+            b0 = b1 = None
+            p_b0 = p_b1 = ctypes.POINTER(ctypes.c_uint64)()
+            scale_b = 0.0
+        out_c0 = np.zeros((ct_a.level + 1, inf.ring_degree), dtype=np.uint64)
+        out_c1 = np.zeros((ct_a.level + 1, inf.ring_degree), dtype=np.uint64)
+        out_lv = ctypes.c_int32(0)
+        out_sc = ctypes.c_double(0.0)
+        rc = int(
+            self._lib._lib.sg_cpu_reference_op(
+                self._handle,
+                int(op_kind),
+                int(ct_a.level),
+                float(ct_a.scale),
+                a0.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                a1.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                scale_b,
+                p_b0,
+                p_b1,
+                int(rot_step),
+                out_c0.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                out_c1.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+                ctypes.byref(out_lv),
+                ctypes.byref(out_sc),
+            )
+        )
+        if rc != 0:
+            raise RuntimeError(f"sg_cpu_reference_op failed: {rc}")
+        lv_final = int(out_lv.value)
+        return RawCiphertext(
+            level=lv_final,
+            scale=float(out_sc.value),
+            c0=out_c0[: lv_final + 1].copy(),
+            c1=out_c1[: lv_final + 1].copy(),
         )
 
 

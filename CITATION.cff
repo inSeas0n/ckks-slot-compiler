@@ -37,4 +37,4 @@ abstract: >-
   paired HiGHS and OR-Tools CP-SAT exact extraction, backed by a pure Init-only Lean 4.37.0
   proof tower (51 audited public theorems and 7/7 failing negative controls), a header-only
   C++20 50-bit AVX-512IFMA real RNS-CKKS engine with an opcode-driven PlanExecutor, and
-  12 zero-#include sm_89 CUDA kernels pre-compiled via NVRTC 13.0.
+  21 zero-#include sm_89 CUDA kernels pre-compiled via NVRTC 13.0 with a zero-toolkit nvcuda.dll host.
