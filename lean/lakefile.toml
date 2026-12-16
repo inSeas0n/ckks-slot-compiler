@@ -1,0 +1,15 @@
+name = "SlotGraph"
+version = "0.1.0"
+defaultTargets = ["CyclotomicPhase", "BSGSFusion", "ExtractorSoundness", "CertVerify"]
+
+[[lean_lib]]
+name = "CyclotomicPhase"
+
+[[lean_lib]]
+name = "BSGSFusion"
+
+[[lean_lib]]
+name = "ExtractorSoundness"
+
+[[lean_lib]]
+name = "CertVerify"

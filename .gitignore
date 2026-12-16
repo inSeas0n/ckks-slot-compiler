@@ -1,0 +1,22 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Go
+go-egraph/bin/
+*.exe
+*.new.exe
+*.test
+
+# Lean
+lean/.lake/
+
+# Benchmark scratch / logs
+benchmarks/out/*.tmp

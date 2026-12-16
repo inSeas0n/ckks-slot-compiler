@@ -1,0 +1,285 @@
+{
+  "phase": "Phase 0 (Strictly 0 B GPU)",
+  "cuda_visible_devices": "-1",
+  "cost_model": "analytic_spec_v1",
+  "z3_level_suite": {
+    "hypotheses_sat": true,
+    "valid_l12_underflow_unsat": true,
+    "neg_l5_missing_boot_sat": true,
+    "neg_l5_witness": {
+      "l0": 5,
+      "l1": 4,
+      "l2": 3,
+      "l3": 2,
+      "l4": 1,
+      "l5": 0,
+      "l6": -1,
+      "l7": -2
+    },
+    "boot_l5_recovery_unsat": true,
+    "all_passed": true
+  },
+  "algebraic_audit": {
+    "galois_comm_ok": true,
+    "rot_mulm_phase_ok": true,
+    "rot_mulm_neg_fails_odd": true,
+    "conj_mulm_phase_ok": true,
+    "conj_mulm_neg_fails": true,
+    "dsq_symbolic_ok": true,
+    "dsq_slot_max_err": 8.95090418262362e-16,
+    "naive_sq_err": 10.23092320734089,
+    "crossprod_symbolic_ok": true,
+    "crossprod_slot_max_err": 0.0,
+    "dual_const_poly_err": 3.109932980463153e-15,
+    "naive_dual_const_err": 0.563,
+    "bsgs2d_nonsym_max_asym": 1.9733238328027962,
+    "bsgs2d_fusion_err": 1.9860273225978185e-15,
+    "thbsgs3d_fusion_err": 2.0471501066083617e-15,
+    "complex_input_fusion_neg_err": 8.439933819750586,
+    "all_passed": true
+  },
+  "go_egraph_end_to_end": {
+    "circuit_name": "swiglu_tile",
+    "num_classes": 18,
+    "num_enodes": 33,
+    "highs_objective": 18.55,
+    "cpsat_objective": 18.55,
+    "objective_gap": 0.0,
+    "parity_exact": true
+  },
+  "workload_a_bert_base": {
+    "workload": "BERT-base (d=768, d_ff=3072, H=12, d_h=64, S=128)",
+    "ckks_thor": "CKKS_16_d3_2490_THOR_ResNet",
+    "ckks_moai": "CKKS_16_d3_3438_MOAI",
+    "galois_key_mib_thor": 138.0,
+    "baselines_per_layer": {
+      "rotom_unhoisted_real": {
+        "rots": 2016.0,
+        "hmults": 648.0,
+        "boots": 4,
+        "cost": 3038.4
+      },
+      "thor_real_slot": {
+        "rots": 1680.0,
+        "hmults": 600.0,
+        "boots": 4,
+        "cost": 2640.0
+      },
+      "moai_col_packed": {
+        "rots": 756.0,
+        "hmults": 600.0,
+        "boots": 4,
+        "cost": 1716.0
+      },
+      "duetfhe_fixed_layout": {
+        "rots": 1680.0,
+        "conjs": 96.0,
+        "hmults": 456.0,
+        "boots": 3,
+        "cost": 2503.8
+      }
+    },
+    "slotgraph_exact_ilp": {
+      "selected_ops": {
+        "0": "InputReal",
+        "1": "SlotGraph_QKV_ComplexFusion_TH3D",
+        "2": "Attn_Score_Ctx_O",
+        "3": "SlotGraph_FFN_Up_ComplexFusion",
+        "4": "Conj",
+        "5": "GELU_SlotGraph_SharedConj",
+        "6": "FFN_Down_DualLanePacked"
+      },
+      "layer_cost_with_3_boots": 1826.4,
+      "moai_regime_slotgraph_cost": 1531.8,
+      "ilp_subcircuit_objective": 1691.4,
+      "highs_cpsat_gap": 0.0,
+      "highs_ms": 1.281,
+      "cpsat_ms": 1.746,
+      "speedup_vs_rotom": 1.664,
+      "speedup_vs_thor": 1.445,
+      "speedup_vs_duetfhe": 1.371,
+      "speedup_vs_moai_same_col_regime": 1.12,
+      "z3_verified": true,
+      "tight_key_ram_parity_exact": true
+    }
+  },
+  "workload_b_qwen25_swiglu": {
+    "workload": "Qwen2.5-0.5B Real-Weight SwiGLU + GQA Attention",
+    "weights_source": "qwen2.5-0.5b-safetensors",
+    "model_dims": {
+      "hidden_size": 896,
+      "intermediate_size": 4864,
+      "num_attention_heads": 14,
+      "num_key_value_heads": 2,
+      "head_dim": 64
+    },
+    "real_weight_numeric_audit": {
+      "tile_dim": 64.0,
+      "gate_asymmetry": 0.1375732421875,
+      "bsgs2d_fusion_max_err": 4.3885418357208765e-17,
+      "thbsgs3d_fusion_max_err": 4.443059973708341e-17,
+      "swiglu_crossprod_max_err": 2.6020852139652106e-18,
+      "gqa_kv_fusion_max_err": 1.1102230246251565e-16
+    },
+    "swiglu_tile_n64_table": {
+      "baseline1_unhoisted_bsgs": {
+        "rots": 28.0,
+        "conjs": 0.0,
+        "hmults": 5.0,
+        "ks": 28.0,
+        "cost": 34.5,
+        "live_cts": 2
+      },
+      "baseline2_shared_baby": {
+        "rots": 21.0,
+        "conjs": 0.0,
+        "hmults": 5.0,
+        "ks": 21.0,
+        "cost": 27.5,
+        "live_cts": 2
+      },
+      "slotgraph_single_token_fused": {
+        "rots": 14.0,
+        "conjs": 1.0,
+        "hmults": 5.0,
+        "ks": 15.0,
+        "cost": 21.5,
+        "ks_reduction_vs_b2_pct": 28.57,
+        "speedup_vs_b2": 1.279,
+        "speedup_vs_b1": 1.605,
+        "live_cts": 1
+      },
+      "slotgraph_dual_stream_per_tok": {
+        "rots": 10.5,
+        "conjs": 1.5,
+        "hmults": 3.0,
+        "ks": 12.0,
+        "cost": 15.9,
+        "ks_reduction_vs_b2_pct": 42.86,
+        "speedup_vs_b1": 2.17,
+        "speedup_vs_b2": 1.73,
+        "live_cts": 1
+      }
+    },
+    "gqa_fusion": {
+      "real_slot_rots": 252.0,
+      "slotgraph_fused_rots": 126.0,
+      "rotation_reduction_factor": 2.0
+    },
+    "wide_n64_ilp_choice": {
+      "selected_root_op": "ComplexSwiGLUNonlinear",
+      "objective": 21.65,
+      "highs_cpsat_gap": 0.0,
+      "z3_verified": true
+    },
+    "narrow_n4_fallback_control": {
+      "selected_root_op": "RealSwiGLUNonlinear",
+      "fell_back_to_real_slot": true,
+      "objective": 9.5,
+      "highs_cpsat_gap": 0.0,
+      "z3_verified": true
+    }
+  },
+  "workload_c_aespa_resnet20": {
+    "workload": "Two-Image AESPA ResNet-20 (B=2) + 4-Stage EvalMod",
+    "ckks_params": "CKKS_16_d3_2490_THOR_ResNet",
+    "evalmod_4stage_exact_ilp": {
+      "hmults": 4.0,
+      "real_baseline_hmults": 8.0,
+      "conjugations": 4.0,
+      "objective": 9.2,
+      "real_baseline_cost": 10.4,
+      "highs_cpsat_gap": 0.0,
+      "z3_verified": true
+    },
+    "resnet20_two_image_summary": {
+      "independent_real_cost": 1028.8,
+      "independent_real_boots": 10,
+      "duetfhe_greedy_cost": 532.4,
+      "duetfhe_greedy_conjs": 18,
+      "duetfhe_boots": 5,
+      "slotgraph_ilp_cost": 527.4,
+      "slotgraph_ilp_conjs": 13,
+      "slotgraph_boots": 5,
+      "speedup_vs_independent_real": 1.951,
+      "conj_reduction_vs_duetfhe_pct": 27.78
+    }
+  },
+  "dred_decremental_ablations": {
+    "full_swiglu_objective": 21.45,
+    "full_highs_cpsat_gap": 0.0,
+    "ablations": [
+      {
+        "ablation": "-ComplexFusion",
+        "dred_retract_us": 98.879,
+        "full_rebuild_us": 125.132,
+        "enodes_before": 33,
+        "enodes_after": 26,
+        "quotient_matches_rebuild": true,
+        "h3_safe": true,
+        "invariants_clean": true,
+        "full_objective": 21.45,
+        "ablated_objective": 28.5,
+        "delta_objective": 7.05,
+        "keys_full": 9,
+        "keys_ablated": 14,
+        "highs_cpsat_gap": 0.0
+      },
+      {
+        "ablation": "-CrossProd",
+        "dred_retract_us": 30.933,
+        "full_rebuild_us": 165.166,
+        "enodes_before": 33,
+        "enodes_after": 31,
+        "quotient_matches_rebuild": true,
+        "h3_safe": true,
+        "invariants_clean": true,
+        "full_objective": 21.45,
+        "ablated_objective": 22.45,
+        "delta_objective": 1.0,
+        "keys_full": 9,
+        "keys_ablated": 9,
+        "highs_cpsat_gap": 0.0
+      },
+      {
+        "ablation": "-ConjHoist",
+        "dred_retract_us": 25.868,
+        "full_rebuild_us": 175.642,
+        "enodes_before": 33,
+        "enodes_after": 32,
+        "quotient_matches_rebuild": true,
+        "h3_safe": true,
+        "invariants_clean": true,
+        "full_objective": 21.45,
+        "ablated_objective": 22.45,
+        "delta_objective": 1.0,
+        "keys_full": 9,
+        "keys_ablated": 9,
+        "highs_cpsat_gap": 0.0
+      },
+      {
+        "ablation": "-THBSGS3D",
+        "dred_retract_us": 31.014,
+        "full_rebuild_us": 171.112,
+        "enodes_before": 33,
+        "enodes_after": 30,
+        "quotient_matches_rebuild": true,
+        "h3_safe": true,
+        "invariants_clean": true,
+        "full_objective": 25.462,
+        "ablated_objective": 31.562,
+        "delta_objective": 6.1,
+        "keys_full": 9,
+        "keys_ablated": 14,
+        "highs_cpsat_gap": 0.0
+      },
+      {
+        "ablation": "-ILP(greedy)",
+        "full_objective": 21.45,
+        "ablated_objective": 22.45,
+        "delta_objective": 1.0,
+        "ilp_strictly_better_than_greedy": true
+      }
+    ]
+  }
+}
