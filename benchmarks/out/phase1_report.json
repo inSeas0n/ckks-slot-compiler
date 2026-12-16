@@ -1,0 +1,19 @@
+{
+  "phase": "Phase 1 (Strictly 0 B GPU, Ryzen 7 9800X3D AVX-512IFMA Real RNS-CKKS)",
+  "cuda_visible_devices": "-1",
+  "ollama_vram_audit": {
+    "reachable": true,
+    "size_vram_bytes": 0,
+    "zero_vram_ok": true
+  },
+  "cpu_has_avx512ifma": true,
+  "isa_parity_10k_limbs": {
+    "log2_n": 10,
+    "num_limbs": 10000,
+    "mismatches": 0,
+    "elapsed_sec": 0.539,
+    "passed": true
+  },
+  "checkpoint_status": "interrupted_rc3",
+  "interrupted_stage": "after_isa_parity"
+}

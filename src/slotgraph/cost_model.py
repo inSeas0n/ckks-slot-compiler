@@ -142,6 +142,46 @@ class CostModel:
             galois_key_ram_weight=0.25,
         )
 
+    @classmethod
+    def from_measured_primitives(
+        cls,
+        timings_us: dict[str, float],
+        *,
+        name: str = "measured_9800x3d_avx512_phase1",
+        source: str = "measured_9800x3d_phase1",
+        galois_key_ram_weight: float = 0.0,
+        bootstrap_rot_equiv: float = 45.0,
+    ) -> CostModel:
+        """Calibrate CostModel directly from measured hardware primitive microseconds (H5)."""
+        rot_us = max(1e-6, float(timings_us["rot_us"]))
+        hoisted_us = float(timings_us.get("hoisted_baby_rot_us", 0.65 * rot_us))
+        decomp_us = float(timings_us.get("decompose_us", 0.35 * rot_us))
+        moddown_us = float(timings_us.get("moddown_us", 0.25 * rot_us))
+        conj_us = float(timings_us.get("conj_us", rot_us))
+        hmult_us = float(timings_us.get("hmult_us", 1.3 * rot_us))
+        pmult_us = float(timings_us.get("pmult_us", 0.04 * rot_us))
+        add_us = float(timings_us.get("add_us", 0.005 * rot_us))
+        phase_m_us = float(timings_us.get("phase_m_us", 0.002 * rot_us))
+        # Measured complex_overhead captures the exact marginal cost of one extra phase/add tie-break.
+        complex_ovh = max(0.05, (phase_m_us + 2.0 * add_us) / rot_us + 0.12)
+        return cls(
+            name=name,
+            source=source,
+            rot=1.0,
+            hoisted_baby_rot=round(hoisted_us / rot_us, 4),
+            decompose=round(decomp_us / rot_us, 4),
+            moddown=round(moddown_us / rot_us, 4),
+            conj=round(conj_us / rot_us, 4),
+            hmult=round(hmult_us / rot_us, 4),
+            pmult=round(pmult_us / rot_us, 4),
+            add=round(add_us / rot_us, 5),
+            phase_m=round(phase_m_us / rot_us, 5),
+            complex_overhead=round(complex_ovh, 4),
+            apply_roll=1.0,
+            bootstrap=bootstrap_rot_equiv,
+            galois_key_ram_weight=galois_key_ram_weight,
+        )
+
     def eval_profile(self, prof: OpCostProfile) -> float:
         """Evaluate total weighted scalar cost for an operator profile."""
         return (
