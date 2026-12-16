@@ -59,15 +59,19 @@ SILU_C6 = 0.00045
 
 
 def _check_stop_or_budget(
-    stop_file: Path | None, deadline: float | None, stage: str, partial: dict[str, Any]
+    stop_file: Path | None,
+    deadline: float | None,
+    stage: str,
+    partial: dict[str, Any],
+    out_path: Path,
 ) -> None:
     hit_stop = stop_file is not None and stop_file.exists()
     hit_budget = deadline is not None and time.monotonic() >= deadline
     if hit_stop or hit_budget:
         partial["checkpoint_status"] = "interrupted_rc3"
         partial["interrupted_stage"] = stage
-        OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-        OUT_PATH.write_text(json.dumps(partial, indent=2), encoding="utf-8")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(partial, indent=2) + "\n", encoding="utf-8", newline="\n")
         sys.exit(3)
 
 
@@ -299,7 +303,14 @@ def main() -> int:
     parser.add_argument(
         "--wall-budget-sec", type=float, default=0.0, help="Optional wall-clock budget (rc=3)"
     )
+    parser.add_argument(
+        "--out",
+        type=Path,
+        default=OUT_PATH,
+        help="Output JSON path (default: benchmarks/out/phase1_report.json)",
+    )
     args = parser.parse_args()
+    out_path: Path = args.out
 
     os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
     deadline = (time.monotonic() + args.wall_budget_sec) if args.wall_budget_sec > 0 else None
@@ -324,7 +335,7 @@ def main() -> int:
         "passed": mismatches_10k == 0,
     }
     assert mismatches_10k == 0, f"H4 VIOLATION: {mismatches_10k} cross-ISA mismatches!"
-    _check_stop_or_budget(args.stop_file, deadline, "after_isa_parity", report)
+    _check_stop_or_budget(args.stop_file, deadline, "after_isa_parity", report, out_path)
 
     # 2. Primitive Microbenchmarks: N=2^15 (Scalar 1T, AVX-512 1T, AVX-512 8T) & N=2^16 (AVX-512 8T).
     print("[2/6] Microbenchmarking N=2^15 (Scalar 1T, AVX-512 1T, AVX-512 8T) & N=2^16 (L=24, 8T)...")
@@ -367,7 +378,7 @@ def main() -> int:
         "hoisted_vs_unhoisted_rot_ratio_8t": round(v8["hoisted_baby_rot_us"] / max(v8["rot_us"], 1e-6), 3),
     }
     report["primitive_microbenches"] = prim_section
-    _check_stop_or_budget(args.stop_file, deadline, "after_primitives", report)
+    _check_stop_or_budget(args.stop_file, deadline, "after_primitives", report, out_path)
 
     # 3. Closed-Loop Hardware Cost Calibration -> Re-Extract ILP/CP-SAT Schedules (Branch 6!).
     print("[3/6] Calibrating CostModel from 9800X3D AVX-512IFMA timings & re-running HiGHS == CP-SAT...")
@@ -452,7 +463,7 @@ def main() -> int:
             ],
         },
     }
-    _check_stop_or_budget(args.stop_file, deadline, "after_calibration", report)
+    _check_stop_or_budget(args.stop_file, deadline, "after_calibration", report, out_path)
 
     # 4. Real RLWE Encrypted Workloads on N=2^15 (L=12, 128-bit HE Std, 8T AVX-512IFMA)!
     print("[4/6] Running Real RLWE N=2^15 Qwen2.5-0.5B SwiGLU (n=64 + narrow n=4) & PlanExecutor...")
@@ -583,7 +594,7 @@ def main() -> int:
                 ],
             },
         }
-        _check_stop_or_budget(args.stop_file, deadline, "after_swiglu", report)
+        _check_stop_or_budget(args.stop_file, deadline, "after_swiglu", report, out_path)
 
         # 5. Workload C: Two-Image AESPA ResNet-20 Block + 4-Stage Double-Angle EvalMod (Real RLWE A/B/B/A!).
         print("[5/6] Running Real RLWE N=2^15 Two-Image AESPA ResNet-20 & 4-Stage EvalMod (A/B/B/A)...")
@@ -635,7 +646,7 @@ def main() -> int:
                 "counters_dual_dsq": res_em_dual.counters.to_dict(),
             },
         }
-        _check_stop_or_budget(args.stop_file, deadline, "after_workload_c", report)
+        _check_stop_or_budget(args.stop_file, deadline, "after_workload_c", report, out_path)
 
         # 6. Workload A: BERT-base Real RLWE Q/K Complex-Fused Projection Tile (n=64) vs Separate Real.
         print("[6/6] Running Real RLWE N=2^15 BERT-base Q/K Complex-Fused Projection Tile (A/B/B/A)...")
@@ -717,9 +728,9 @@ def main() -> int:
         "narrow_n4_fallback_verified": sw["narrow_n4_negative_control"]["ilp_chose_real_fallback"],
     }
 
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(f"[DONE] Wrote Phase 1 report to {OUT_PATH}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(f"[DONE] Wrote Phase 1 report to {out_path}")
     print(json.dumps(report["phase1_ship_gates"], indent=2))
     return 0
 

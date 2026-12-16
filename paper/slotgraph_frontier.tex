@@ -1,0 +1,220 @@
+% SPDX-License-Identifier: CC-BY-4.0
+\documentclass[10pt]{article}
+\usepackage{jdendres-report}
+\setlength{\headheight}{19pt}
+
+\jdCategory{TECHNICAL MONOGRAPH}
+\jdVersion{v0.9.0}
+\jdDate{December 15, 2026}
+\jdRunningTitle{SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot Compiler}
+\jdRepo{https://github.com/inSeas0n/ckks-slot-compiler}{github.com/inSeas0n/ckks-slot-compiler}
+\jdWeb{https://jordanendres.com}{jordanendres.com}
+\jdTitle{SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS}
+
+\begin{document}
+\jdMakeTitle
+
+\begin{jdabstract}
+Privacy-preserving neural inference over Cheon--Kim--Kim--Song (CKKS) homomorphic encryption suffers from a sharp architectural divide. Real-slot linear layout compilers (\texttt{Fhelipe}, \texttt{Rotom}, \texttt{Orion}, \texttt{HEIR}, \texttt{THOR}, \texttt{MOAI}) optimize ciphertext matrix packing while leaving CKKS's native imaginary slot lane unused or freezing layouts ahead of nonlinear layers. Conversely, fixed-layout dual-lane nonlinear compilers (\texttt{DuetFHE}, \texttt{arXiv:2611.29350}) pack paired real signals into $z = x + iy$ over $M = X^{N/4}$ for polynomial squaring but keep upstream linear schedules frozen and plan conjugations greedily.
+
+We introduce \textbf{SlotGraph}, a proof-carrying four-layer cross-layer CKKS compiler and real cryptographic execution engine spanning three formally grounded pillars. First, we formalize a pure \texttt{Init}-only Lean~4.37.0 proof tower (\textbf{51 audited public theorems}, 67 total across 4 modules, \texttt{0} Mathlib, \texttt{0} Std, \texttt{0 sorryAx}, \texttt{0 native\_decide}, \texttt{0 grind}, paired with \textbf{7/7 failing adversarial negative controls} verified at \texttt{rc=1}) certifying cyclotomic Galois--phase laws ($\mathrm{Rot}_k(M \cdot P) = (-1)^k M \cdot \mathrm{Rot}_k(P)$, $\mathrm{Conj}(M \cdot P) = -M^3 \cdot \mathrm{Conj}(P)$), exact 1-HMult dual-lane squaring (\texttt{DSq}) and cross-product (\texttt{CrossProd} Form~A/B), dual-constant conjugate propagation ($\overline{z + c(1+i)} = \bar{z} + c(1-i)$), non-symmetric 2D/3D Triple-Hoisted BSGS (\texttt{arXiv:2605.17222}), and ILP level/acyclicity soundness. A zero-dependency Go \texttt{DRed-CC v2} e-graph engine performs incremental decremental ablations (\texttt{Retract}) and emits standalone kernel-checked Lean~4.37.0 per-circuit certificates, while paired \texttt{SciPy HiGHS} and \texttt{OR-Tools CP-SAT} solvers extract globally optimal schedules at \textbf{0.0 optimality gap parity}. Second, we implement a zero-dependency header-only C++20 real RNS-CKKS engine using 50-bit NTT primes ($q_j < 2^{50}$) tailored to Zen~5 \texttt{AVX-512IFMA} (\texttt{vpmadd52luq}/\texttt{huq}) Harvey-Shoup NTT (\textbf{1.75$\times$} 1T inverse NTT speedup vs.\ scalar) and 52-bit Montgomery RNS arithmetic (\textbf{0 mismatches across 10{,}000 randomized limbs} vs.\ scalar \texttt{\_umul128}; \textbf{2.66$\times$} 8T rotation scaling under shared load), real $\ge 128$-bit HE Standard RLWE encryption/decryption ($\sigma=3.2$), an opcode-driven \texttt{PlanExecutor} executing compiled ILP DAGs directly on ciphertexts, and 12 zero-\texttt{\#include} \texttt{sm\_89} CUDA kernels pre-compiled on CPU via Ollama \texttt{NVRTC 13.0} (\texttt{38{,}888~B} CUBIN, \texttt{33{,}111~B} PTX, \texttt{0~B} VRAM). Third, across interleaved \texttt{A/B/B/A} real encrypted sweeps ($n_{\text{boot}}=5{,}000$, $N=2^{15}, L=12$, real \texttt{Qwen2.5-0.5B} weights), SlotGraph delivers \textbf{1.902$\times$} on \texttt{BERT-base} Q/K complex fusion, \textbf{1.844$\times$} on two-image \texttt{AESPA ResNet-20}, \textbf{1.356$\times$} (\textbf{1.990$\times$} vs.\ unhoisted) on single-token \texttt{SwiGLU}, and \textbf{1.533$\times$} (\textbf{2.044$\times$} vs.\ unhoisted) on dual-stream \texttt{SwiGLU}, with real decrypted error \textbf{$\le 1.35 \times 10^{-6}$ (19.5--30.4 bits)} vs.\ \texttt{float64} plaintext and honest silicon regime boundaries on narrow ($n=4$, \textbf{0.987$\times$}) and unshared-\texttt{Conj} \texttt{EvalMod} (\textbf{1.010$\times$}) workloads.
+\end{jdabstract}
+
+\jdkpistrip{51 Lean + 7 Neg}{Pure \texttt{Init} 4.37.0 + Go \texttt{DRed-CC v2} emitter}{1.36$\times$--1.90$\times$}{Real RLWE 9800X3D \texttt{A/B/B/A} ($p=0.0002$)}{19.5--30.4 bits}{Max $L_\infty = 1.35\times 10^{-6}$ ($N=2^{15}, 2^{16}$)}{0 / 10k Mismatch}{Scalar == \texttt{AVX-512IFMA}; 12 \texttt{sm\_89} NVRTC kernels}
+
+% ============================================================================
+\section{Introduction: Closing the CKKS Linear--Nonlinear Packing Divide}
+% ============================================================================
+
+The Cheon--Kim--Kim--Song (CKKS) leveled homomorphic encryption scheme packs $S = N/2$ \emph{complex} slots $z \in \mathbb{C}^{N/2}$ into a single cyclotomic ring polynomial $m(X) \in \mathbb{R}[X]/(X^N+1)$ via the canonical embedding $\sigma(m)_j = m(\zeta^{5^j})$, where $\zeta = e^{i\pi/N}$. Although every CKKS ciphertext natively carries both a real lane $\operatorname{Re}(z)$ and an imaginary lane $\operatorname{Im}(z)$, existing compilers split across an artificial boundary:
+\begin{itemize}
+  \item \textbf{Real-slot linear layout compilers (\texttt{Fhelipe}, \texttt{Rotom}, \texttt{Orion}, \texttt{HEIR}, \texttt{THOR}, \texttt{MOAI}):} Pack only real tensors ($\operatorname{Im}(z) = 0$) and optimize linear matrix-vector schedules via Baby-Step Giant-Step (BSGS) hoisting or column-packed layouts, discarding 50\% of the slot ring's native vector capacity and treating downstream activations separately.
+  \item \textbf{Fixed-layout dual-lane nonlinear compilers (\texttt{DuetFHE}, \texttt{arXiv:2611.29350}):} Pack two real activations $(x, y)$ into $z = x + i y$ and apply exact algebraic dual-lane squaring (\texttt{DSq}) using the zero-level cyclotomic phase monomial $M = X^{N/4}$, but freeze upstream \texttt{THOR}/\texttt{MOAI} linear schedules and manage conjugations with local greedy heuristics rather than global CSE/level/key-RAM optimization.
+\end{itemize}
+
+\textbf{SlotGraph} resolves this divide by treating packing state (\texttt{REAL\_ONLY} vs.\ \texttt{COMPLEX\_DUAL}), cyclotomic Galois--phase algebra, 2D/3D hoisted BSGS factorizations, multiplicative levels, and Galois rotation-key RAM as a \emph{single joint e-graph saturation and exact global ILP/CP-SAT extraction problem}, backed by machine-checked Lean~4.37.0 proofs and a real cryptographic 50-bit RNS-CKKS engine. Specifically:
+\begin{enumerate}
+  \item \textbf{Type-safe complex-plaintext linear fusion:} When an input ciphertext $x$ is statically proven \texttt{REAL\_ONLY}, a pair of real linear projections $(W_1 x, W_2 x)$—such as attention $(W_Q, W_K)$, grouped-query $(W_K, W_V)$, or SwiGLU $(W_{\text{gate}}, W_{\text{up}})$—fuses into a single complex-plaintext linear transform $(W_1 + i W_2) x = W_1 x + i (W_2 x)$, halving giant-step rotations, plaintext multiplications, and live ciphertexts. Applying the same fusion to a \texttt{COMPLEX\_DUAL} input $z = x + i y$ corrupts both lanes with cross-terms ($L_\infty = 23.407$ in our live negative probe), so SlotGraph enforces \texttt{packing == REAL\_ONLY} fail-closed at the IR and e-graph rewrite boundary (Wall~\texttt{H3}).
+  \item \textbf{Zero-level cyclotomic phase rewriting and global conjugate CSE:} Multiplying by $M = X^{N/4}$ costs zero multiplicative levels, zero key-switches, and zero noise growth, obeying exact commutation laws with CKKS rotations and conjugations. Exposing both \texttt{CrossProd} Form~A ($-M^2(z^2 - \overline{z^2})$) and Form~B ($-M^2(z+\bar{z})(z-\bar{z})$) alongside $\overline{z + c(1+i)} = \bar{z} + c(1-i)$ inside the e-graph lets exact global ILP/CP-SAT extraction share a single $\mathrm{Conj}(z)$ across all consumers and switch dynamically between 2D BSGS ($14$ keys at $n=64$) and 3D Triple-Hoisted BSGS ($9$ keys, $-35.7\%$ key RAM) based on real measured silicon latencies and key-RAM budgets.
+  \item \textbf{Real cryptographic execution (never noise-free simulation):} Every runtime claim is measured on real ternary-secret RLWE ciphertexts with discrete Gaussian error ($\sigma = 3.2$) at $\ge 128$-bit HE Standard parameters ($N=2^{15}, L=12, \log_2(QP)=755$ and $N=2^{16}, L=24, \mathrm{dnum}=3, \log_2(QP)=1553$), with an opcode-driven \texttt{PlanExecutor} directly executing ILP-extracted DAG schedules.
+\end{enumerate}
+
+% ============================================================================
+\section{Pillar I: Pure \texttt{Init}-Only Lean 4.37.0 Proof Tower \& \texttt{DRed-CC v2} Core}
+% ============================================================================
+
+We enforce a strict three-tier epistemic wall: \textbf{Tier~1a} comprises standalone pure \texttt{Init}-only Lean~4.37.0 proofs compiled under \texttt{lean -D warningAsError=true -D warn.sorry=true} (\texttt{0} Mathlib, \texttt{0} Std, \texttt{0 sorryAx}, \texttt{0 native\_decide}, \texttt{0 Lean.ofReduceBool}, \texttt{0 grind}, \texttt{0 Classical.choice}; \texttt{\#print axioms} strictly $\subseteq \{\texttt{propext}, \texttt{Quot.sound}\}$) paired with \textbf{7/7 failing negative controls} exiting \texttt{rc=1} on elaboration error; \textbf{Tier~1b} comprises \texttt{Z3 QF\_LIA} and \texttt{SymPy} symbolic checks plus \texttt{HiGHS == CP-SAT} exact $0.0$-gap dual-solver parity; \textbf{Tier~2} comprises real encrypted RLWE hardware benchmarks on Ryzen~7 9800X3D.
+
+\subsection{Formalized Theorems (\texttt{T1}--\texttt{T4}, 51 Audited Public Theorems)}
+
+\begin{theorem}[{Cyclotomic Ring Galois--Phase \& Dual-Lane Algebra; \texttt{CyclotomicPhase.lean}, 19 theorems}]
+In the cyclotomic polynomial ring $R_N = \mathbb{Z}[X]/(X^N + 1)$ for every $N = 4Q$ ($Q \ge 1$) with rotation $\mathrm{Rot}_k = \sigma_{5^k}$, conjugation $\mathrm{Conj} = \sigma_{2N-1}$, and phase monomial $M = X^{N/4}$ (so $M^2 = X^{N/2}$ evaluates to $+i$ at every canonical slot $\zeta^{5^j}$ and $M^4 = -1$):
+\begin{align}
+  \mathrm{Rot}_k(\mathrm{Conj}(P)) &\;=\; \mathrm{Conj}(\mathrm{Rot}_k(P)), \qquad M^4 \cdot P \;=\; -P, \\
+  \mathrm{Rot}_k(M \cdot P) &\;=\; (-1)^k \, M \cdot \mathrm{Rot}_k(P), \qquad \mathrm{Conj}(M \cdot P) \;=\; -M^3 \cdot \mathrm{Conj}(P).
+\end{align}
+Moreover, in the canonical slot phase ring $\mathbb{Z}[M]/(M^4+1)$ for $z = x + M^2 y$ and $\bar{z} = x - M^2 y$:
+\begin{align}
+  \mathrm{DSq}(z,\bar{z}) \;:=\; \bigl((z+\bar{z}) + M(z-\bar{z})\bigr)\bigl((z+\bar{z}) - M(z-\bar{z})\bigr) &\;=\; 4(x^2 + M^2 y^2), \\
+  -M^2(z^2 - \bar{z}^2) \;=\; -M^2(z+\bar{z})(z-\bar{z}) &\;=\; 4xy, \\
+  \overline{z + c(1 + M^2)} &\;=\; \bar{z} + c(1 - M^2).
+\end{align}
+\end{theorem}
+
+\begin{theorem}[{Non-Symmetric Complex-Fused 2D \& 3D Triple-Hoisted BSGS; \texttt{BSGSFusion.lean}, 19 theorems}]
+For arbitrary non-symmetric real matrices $W_1, W_2 \in \mathbb{Z}^{n \times n}$ ($W_1 \neq W_1^\top$) and any \texttt{REAL\_ONLY} vector $x \in \mathbb{Z}^n$, the Halevi--Shoup diagonal encodings of $W_{\mathbb{C}} = W_1 + i W_2$ under both balanced 2D BSGS ($n = n_1 n_2$) and 3D Triple-Hoisted BSGS ($n = m_1 m_2 m_3$, \texttt{arXiv:2605.17222}) evaluate identically to $W_1 x + i W_2 x$ with exact diagonal index permutation $(r + d) \bmod n$, while applying $W_{\mathbb{C}}$ to a \texttt{COMPLEX\_DUAL} input $x + i y$ introduces nonzero cross-lane corruption $-W_2 y + i W_1 y$.
+\end{theorem}
+
+\begin{theorem}[{Extractor Soundness \& Proof-Carrying Certificates; \texttt{ExtractorSoundness.lean} (9) \& \texttt{CertVerify.lean} (4)}]
+Every extracted e-graph schedule satisfying the ILP level recurrence ($\ell_c \le \ell_{\text{child}} - \Delta_c$ without bootstrap, $\ell_c \le L_{\text{boot}} - \Delta_c$ with bootstrap, $\ell_c \ge 0$) and strict topological ordering ($t_{\text{child}} < t_c$) is acyclic and free of multiplicative level underflow. Furthermore, \texttt{go-egraph}'s \texttt{EmitLeanProof} emits standalone pure-\texttt{Init} Lean~4.37.0 proof DAGs verified directly by \texttt{lean} in \texttt{CertVerify.lean}.
+\end{theorem}
+
+\begin{table}[H]
+\centering
+\caption{Complete Lean~4.37.0 Positive Tower (51 public / 67 total theorems) and 7/7 Failing Negative Controls (\texttt{lean/neg/*.lean}, each verified \texttt{rc=1} elaboration refutation).}
+\label{tab:lean_audit}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcc@{}}
+\toprule
+\textbf{Module / Negative Control File} & \textbf{Certified Law or Refuted Bug} & \textbf{Theorems / Status} & \textbf{Axioms} \\
+\midrule
+\texttt{CyclotomicPhase.lean} (\texttt{T1}) & Galois comm., $\mathrm{Rot}_k(M\cdot P)$, $\mathrm{Conj}(M\cdot P)$, \texttt{DSq}, \texttt{CrossProd} A/B, $c(1-i)$ & 19 pub / 33 tot (\texttt{rc=0}) & $\subseteq\{\texttt{propext},\texttt{Quot.sound}\}$ \\
+\texttt{BSGSFusion.lean} (\texttt{T2}) & \texttt{REAL\_ONLY} $W_1+iW_2$ fusion, non-sym 2D BSGS \& 3D TH-BSGS & 19 pub / 20 tot (\texttt{rc=0}) & $\subseteq\{\texttt{propext},\texttt{Quot.sound}\}$ \\
+\texttt{ExtractorSoundness.lean} (\texttt{T3}) & Rewrite preservation, level monotonicity, scale \& DAG acyclicity & 9 pub / 10 tot (\texttt{rc=0}) & $\subseteq\{\texttt{propext},\texttt{Quot.sound}\}$ \\
+\texttt{CertVerify.lean} (\texttt{T4}) & End-to-end validation of \texttt{go-egraph} emitted Lean proofs & 4 pub / 4 tot (\texttt{rc=0}) & $\subseteq\{\texttt{propext},\texttt{Quot.sound}\}$ \\
+\midrule
+\texttt{neg\_missing\_odd\_rot\_phase\_flip} & Dropping $(-1)^k$ on odd rotation across $M = X^{N/4}$ & \textbf{Refuted (\texttt{rc=1})} & Clean \\
+\texttt{neg\_wrong\_conj\_phase\_sign} & Claiming $\mathrm{Conj}(M\cdot P) = +M \cdot \mathrm{Conj}(P)$ & \textbf{Refuted (\texttt{rc=1})} & Clean \\
+\texttt{neg\_conj\_dual\_const\_sign\_bug} & Naive $\overline{z+c(1+i)} = \bar{z}+c(1+i)$ ($0.563$--$0.750$ Im error) & \textbf{Refuted (\texttt{rc=1})} & Clean \\
+\texttt{neg\_naive\_complex\_square\_couples\_lanes} & Claiming $(x+iy)^2 = x^2+iy^2$ ($17.86$ error) & \textbf{Refuted (\texttt{rc=1})} & Clean \\
+\texttt{neg\_complex\_fusion\_on\_complex\_input} & Applying $W_1+iW_2$ to \texttt{COMPLEX\_DUAL} input ($23.41$ error) & \textbf{Refuted (\texttt{rc=1})} & Clean \\
+\texttt{neg\_bsgs\_nonsym\_transpose\_bug} & Diagonal wrap bug on asymmetric $W \neq W^\top$ & \textbf{Refuted (\texttt{rc=1})} & Clean \\
+\texttt{neg\_level\_underflow\_schedule} & Invalid ILP schedule omitting mandatory bootstrap & \textbf{Refuted (\texttt{rc=1})} & Clean \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Decremental \texttt{DRed-CC v2} E-Graph Ablations \& Dual-Solver Exact Extraction}
+
+Adapting \texttt{dred-egglog}'s zero-dependency Go rank-stratified e-graph (\texttt{CGO\_ENABLED=0}, 0 external Go modules), \texttt{go-egraph} saturates the typed CKKS rewrite system and supports incremental rule-group retraction (\texttt{Retract}) without rebuilding from scratch. Table~\ref{tab:ablations} reports exact Phase-0 decremental ablations on the canonical \texttt{SwiGLU} tile ($n=64$): every retraction matches full-from-scratch rebuild bit-for-bit (\texttt{quotient\_matches\_rebuild == true}), achieves \textbf{1.27$\times$--6.79$\times$} faster incremental retraction than rebuild (25.9--98.9~$\mu$s vs.\ 125--176~$\mu$s), and maintains \textbf{0.0 optimality gap} between \texttt{SciPy HiGHS} and \texttt{OR-Tools CP-SAT}.
+
+\begin{table}[H]
+\centering
+\caption{Exact \texttt{DRed-CC v2} Decremental Ablation Table on the Canonical \texttt{SwiGLU} Subcircuit (\texttt{benchmarks/out/phase0\_report.json}; \texttt{HiGHS == CP-SAT} gap = \texttt{0.0} on every row).}
+\label{tab:ablations}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Retracted Rule Group} & \textbf{\texttt{Retract} ($\mu$s)} & \textbf{Rebuild ($\mu$s)} & \textbf{Full Obj.} & \textbf{Ablated Obj.} & \textbf{$\Delta$ Cost} & \textbf{Keys (Full $\to$ Abl.)} \\
+\midrule
+\texttt{-ComplexFusion} & 98.9 & 125.1 & 21.45 & 28.50 & \textbf{+7.05} & 9 $\to$ 14 \\
+\texttt{-THBSGS3D} (key-aware) & 31.0 & 171.1 & 25.46 & 31.56 & \textbf{+6.10} & 9 $\to$ 14 \\
+\texttt{-CrossProd} (Form B) & 30.9 & 165.2 & 21.45 & 22.45 & \textbf{+1.00} & 9 $\to$ 9 \\
+\texttt{-ConjHoist} & 25.9 & 175.6 & 21.45 & 22.45 & \textbf{+1.00} & 9 $\to$ 9 \\
+\texttt{-ILP(greedy)} & --- & --- & 21.45 & 22.45 & \textbf{+1.00} & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Pillar II: Zero-Dep C++20 \texttt{AVX-512IFMA} Real RNS-CKKS \& \texttt{sm\_89} CUDA}
+% ============================================================================
+
+\subsection{50-Bit NTT Primes \& Native Zen 5 \texttt{AVX-512IFMA} Bit-Exact Arithmetic}
+
+Standard x86-64 AVX-512 lacks a native $64\times 64 \to 128$-bit unsigned integer multiply, forcing 58--60-bit RNS implementations into slow multi-instruction 32-bit splits (\texttt{\_mm512\_mul\_epu32}). By contrast, AMD Ryzen~7 9800X3D (Zen~5) natively executes 8-wide 52-bit \texttt{AVX-512IFMA} fused multiply-adds (\texttt{vpmadd52luq}/\texttt{vpmadd52huq}). Restricting every RNS prime strictly to $q_j < 2^{50}$ ($q_j \equiv 1 \pmod{2N}$) enforces $4q_j < 2^{52} = R$, unlocking two bit-exact 52-bit vectorized primitives in \texttt{include/slotgraph\_ckks/rns\_ntt.hpp}:
+\begin{enumerate}
+  \item \textbf{5-Instruction Lazy Harvey--Shoup Butterfly:} Given $a \in [0, 4q-1] \subset [0, 2^{52}-1]$ and precomputed $w' = \lfloor w \cdot 2^{52} / q \rfloor$, $\hat{q} = \texttt{madd52hi}(0, a, w')$ satisfies $r = a w - \hat{q} q \in [0, 2q - 1] \subset [0, 2^{52}-1]$, so $r = (\texttt{madd52lo}(0, a, w) - \texttt{madd52lo}(0, \hat{q}, q)) \mathbin{\&} (2^{52}-1)$ executes 8 parallel 50-bit modular multiplications with zero high-word reduction and bit-for-bit identity with scalar \texttt{\_umul128}.
+  \item \textbf{6-Instruction Exact 52-Bit Montgomery Multiply:} Storing switching keys and plaintexts pre-scaled by $R = 2^{52} \bmod q_j$ executes every key-switch inner product (\texttt{fma\_mont\_vec}) and \texttt{PMult} in a single \texttt{AVX-512IFMA} pass with exact carry extraction $\text{carry} = \texttt{madd52lo}(t_{\text{lo}}, m, q) \gg 52 \in \{0,1\}$.
+\end{enumerate}
+
+Across \textbf{10{,}000 randomized 40--50-bit limbs} ($N=1024$, testing forward/inverse NTT, modular add/sub/neg, Montgomery multiply/FMA, standard multiply, and Shoup phase shift), \texttt{SCALAR} vs.\ \texttt{AVX512\_IFMA} records \textbf{0 mod-$q_j$ mismatches} (\texttt{0.69~s}).
+
+\subsection{Real Cryptographic RLWE Primitives, \texttt{PlanExecutor} \& Fixed-Point Scale Control}
+
+Our four header-only C++20 modules (\texttt{rns\_ntt.hpp}, \texttt{ckks\_context.hpp}, \texttt{keyswitch.hpp}, \texttt{dual\_lane\_ops.hpp}) implement complete real RLWE encryption and decryption at standard $\ge 128$-bit HE Standard security:
+\begin{itemize}
+  \item \textbf{\texttt{CKKS\_15\_d3\_755\_QwenTile}:} $N = 2^{15}$ ($16{,}384$ slots), $L = 12$ ($q_0 \approx 2^{50}$, $q_1\dots q_{12} \approx 2^{40}$), $\mathrm{dnum}=3$, $5$ special primes ($45$-bit), $\log_2(QP) = 755 \le 880$ (128-bit HE Standard), ternary $s \in \{-1,0,1\}^N$, $\sigma = 3.2$.
+  \item \textbf{\texttt{CKKS\_16\_d3\_1553\_THOR\_ResNet}:} $N = 2^{16}$ ($32{,}768$ slots), $L = 24$ ($q_0 \approx 2^{50}$, $q_1\dots q_{24} \approx 2^{45}$), $\mathrm{dnum}=3$, $9$ special primes ($47$-bit), $\log_2(QP) = 1553 \le 1770$ (128-bit dense HE Standard).
+\end{itemize}
+Two subtle real-world numerical invariants emerged during Phase-1 verification and are enforced directly in \texttt{dual\_lane\_ops.hpp}:
+\begin{enumerate}
+  \item \textbf{Post-rescale constant addition:} Adding polynomial constant terms ($c_0$ in SiLU, $a_0$ in AESPA) prior to rescaling requires encoding at $S \cdot q_\ell \approx 2^{80}$, silently overflowing \texttt{int64\_t}. Rescaling first and adding $c_0$ at $S \approx 2^{40}$ eliminates the overflow and lifts precision from $3\text{--}8$ bits straight to \textbf{26.9--30.4 bits}.
+  \item \textbf{Exact \texttt{DSq} fixed-point scale for multi-stage \texttt{EvalMod}:} Absorbing $2\times$ of \texttt{DSq}'s $4(x^2+iy^2)$ factor into the scale per stage causes exponential $2^{2^s - 1}$ scale blowup across 4 double-angle stages ($2^{55} > q_0$). Initializing \texttt{EvalMod} at $S = q_{\text{top}}/2 \approx 2^{39}$ makes $2 S^2 / q_\ell = S$ an exact fixed point across arbitrary depth, maintaining \textbf{19.5--19.9 bits} ($L_\infty \le 1.35\times 10^{-6}$) across all 4 stages with zero extra levels.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Measured Ryzen~7 9800X3D Real RNS-CKKS Hardware Primitive Latencies (median $\mu$s over 7 repeats, strictly \texttt{0~B} GPU, captured under shared workstation CPU load; \texttt{benchmarks/out/phase1\_report.json}). \texttt{AVX-512IFMA} achieves \textbf{1.75$\times$} 1T inverse NTT speedup and \textbf{0.38$\times$} hoisted baby-step rotation ratio at 8T.}
+\label{tab:prims}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Primitive Operation} & \textbf{$N=2^{15}$ Scalar 1T} & \textbf{$N=2^{15}$ AVX-512 1T} & \textbf{$N=2^{15}$ AVX-512 8T} & \textbf{$N=2^{16}$ AVX-512 8T} \\
+\midrule
+Single-Limb Fwd / Inv NTT ($\mu$s) & 382.9 / 392.8 & 302.2 / 224.1 & 287.6 / 222.7 & 559.4 / 463.0 \\
+Unhoisted \texttt{Rot} (ms) & 248.70 & 206.42 & \textbf{77.56} (1.00$\times$) & \textbf{287.82} (1.00$\times$) \\
+Hoisted Baby \texttt{Rot} (ms) & 113.84 & 80.69 & \textbf{29.29} (0.38$\times$) & \textbf{127.22} (0.44$\times$) \\
+\texttt{Decompose + ModUp} (ms) & 115.44 & 101.69 & \textbf{23.42} (0.30$\times$) & \textbf{154.51} (0.54$\times$) \\
+\texttt{ModDown} (ms) & 46.21 & 33.83 & \textbf{8.10} (0.10$\times$) & \textbf{59.83} (0.21$\times$) \\
+Complex \texttt{Conj} (ms) & 291.51 & 186.96 & \textbf{65.53} (0.85$\times$) & \textbf{319.80} (1.11$\times$) \\
+\texttt{HMult + Relin + Rescale} (ms) & 253.54 & 195.28 & \textbf{74.28} (0.96$\times$) & \textbf{344.39} (1.20$\times$) \\
+\texttt{PMult} / \texttt{PhaseM} ($M=X^{N/4}$) (ms) & 4.68 / 4.52 & 2.02 / 1.43 & \textbf{2.52 / 1.15} & \textbf{4.63 / 7.58} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% ============================================================================
+\section{Pillar III: Real Encrypted 3-Workload Evaluation \& Closed-Loop Calibration}
+% ============================================================================
+
+All encrypted timing claims in Table~\ref{tab:rlwe_bench} are measured via interleaved \texttt{A/B/B/A} blocks (5 blocks = 10 timed executions per variant after warmup, $n_{\text{boot}} = 5{,}000$ paired cluster bootstrap 95\% CIs) on Ryzen~7 9800X3D (\texttt{8T AVX-512IFMA}, \texttt{0~B} GPU) using real layer-0 \texttt{BF16} $\to$ \texttt{float64} weight tiles from locally cached \texttt{Qwen/Qwen2.5-0.5B} (\texttt{gate\_asymmetry} $= 0.1376$, proving non-symmetry $W \neq W^\top$).
+
+\begin{table}[H]
+\centering
+\caption{Real Secret-Key RLWE Interleaved \texttt{A/B/B/A} Benchmarks ($N=2^{15}, L=12, \log_2(QP)=755$, 128-bit HE Std, $n_{\text{boot}}=5{,}000$, \texttt{benchmarks/out/phase1\_report.json}).}
+\label{tab:rlwe_bench}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{Workload ($n=64$ unless noted)} & \textbf{Comparison} & \textbf{Med.\ Speedup} & \textbf{95\% CI ($p$-val)} & \textbf{Real $L_\infty$} & \textbf{Precision} \\
+\midrule
+\texttt{BERT-base} Q/K Tile & Fused vs.\ Separate Real & \textbf{1.902$\times$} & $[1.873, 2.020]$ ($0.0002$) & $1.35\times 10^{-8}$ & 26.1 bits \\
+\texttt{AESPA ResNet-20} ($B=2$) & Dual \texttt{DSq} vs.\ $2\times$ Real & \textbf{1.844$\times$} & $[1.853, 1.933]$ ($0.0002$) & $8.24\times 10^{-9}$ & 26.9--27.2 bits \\
+\texttt{Qwen2.5} SwiGLU (1 tok) & Fused 2D vs.\ Shared \texttt{B2} & \textbf{1.356$\times$} & $[1.338, 1.576]$ ($0.0002$) & $8.36\times 10^{-10}$ & 30.2 bits \\
+\texttt{Qwen2.5} SwiGLU (1 tok) & Fused 2D vs.\ Unhoisted \texttt{B1} & \textbf{1.990$\times$} & (1,158.6 vs.\ 2,305.3 ms) & $8.36\times 10^{-10}$ & 30.2 bits \\
+\texttt{Qwen2.5} SwiGLU (1 tok, 3D) & \texttt{TH-BSGS3D} (9 vs.\ 14 keys) & 1.791$\times$ vs.\ \texttt{B1} & $-35.7\%$ key RAM & $7.29\times 10^{-10}$ & 30.4 bits \\
+\texttt{Qwen2.5} SwiGLU ($B=2$/tok) & Dual vs.\ Shared \texttt{B2} & \textbf{1.533$\times$} & $[1.539, 1.848]$ ($0.0002$) & $8.27\times 10^{-9}$ & 26.9--27.0 bits \\
+\texttt{Qwen2.5} SwiGLU ($B=2$/tok) & Dual vs.\ Unhoisted \texttt{B1} & \textbf{2.044$\times$} & (1,128.1 vs.\ 2,305.3 ms/tok) & $8.27\times 10^{-9}$ & 26.9--27.0 bits \\
+4-Stage \texttt{EvalMod} ($B=2$) & Dual \texttt{DSq} vs.\ $2\times$ Real & \textbf{1.010$\times$} & $[0.990, 1.049]$ ($0.177$) & $1.35\times 10^{-6}$ & 19.5--19.9 bits \\
+Narrow $n=4$ Neg-Control & Forced Complex vs.\ \texttt{B2} & 0.987$\times$ & $[0.978, 1.042]$ ($0.295$) & $1.77\times 10^{-10}$ & \textbf{Neutral (32.4b)} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Closed-Loop Silicon Calibration \& \texttt{PlanExecutor} Compiler Discovery}
+
+Feeding Table~\ref{tab:prims}'s measured 9800X3D latencies directly back into \texttt{CostModel.from\_measured\_primitives()} and re-running paired \texttt{HiGHS} and \texttt{CP-SAT} extraction (\texttt{0.0} optimality gap on every instance) yields two notable results:
+\begin{enumerate}
+  \item \textbf{Full-Layer \texttt{BERT-base} ($d=768, d_{\text{ff}}=3072, H=12, S=128$, $N=2^{16}$ calibrated):} All 7 globally selected e-graph operators remain \textbf{100\% identical} between analytic Phase-0 and measured 9800X3D Phase-1 weights, delivering \textbf{1.668$\times$} over \texttt{Rotom}-style unhoisted real-slot, \textbf{1.447$\times$} over \texttt{THOR} ($512.7$~s vs.\ $742.0$~s estimated full encrypted layer on 9800X3D 8T), \textbf{1.385$\times$} over \texttt{DuetFHE}, and \textbf{1.110$\times$} over \texttt{MOAI} in the same column-packed regime.
+  \item \textbf{Hardware-Induced Schedule Shift on \texttt{PlanExecutor} (\texttt{Qwen2.5-0.5B} Fused \texttt{CrossProd}):} Under analytic Phase-0 weights, unconstrained extraction picks \texttt{BSGS2DComplex} (14 Galois keys). Under real measured $N=2^{15}$ 8T weights (\texttt{hoisted\_baby\_rot / rot} $= 0.378$, \texttt{decompose / rot} $= 0.302$), \emph{both} \texttt{HiGHS} and \texttt{CP-SAT} switch to \texttt{THBSGS3DComplex} (9 Galois keys, $-35.7\%$ key RAM) even with no key-RAM constraint, lowering the extracted schedule directly through \texttt{compile\_extraction\_to\_plan()} into C++ \texttt{PlanExecutor} and decrypting to \textbf{$L_\infty = 8.22 \times 10^{-9}$ (26.86 bits, $\cos = 0.99999999999996$)} against \texttt{float64} NumPy.
+\end{enumerate}
+
+\subsection{Honest Regime Boundaries \& Phase-2 \texttt{sm\_89} CUDA Readiness}
+
+\begin{itemize}
+  \item \textbf{Unshared-\texttt{Conj} 4-Stage \texttt{EvalMod}:} On standalone double-angle squaring where $\mathrm{Conj}(z)$ has no secondary consumers, \texttt{DSq} halves homomorphic multiplications ($8 \to 4$) and live ciphertext RAM ($2 \to 1$), but trades 4 \texttt{HMult}s for 4 \texttt{Conj}s. Because real 9800X3D silicon exhibits $\texttt{Conj} \approx 0.85\text{--}1.11\times\texttt{Rot}$ and $\texttt{HMult} \approx 0.96\text{--}1.20\times\texttt{Rot}$, wall-clock gain is neutral (\textbf{1.010$\times$}, $p=0.177$). Large speedups (1.36$\times$--1.90$\times$) arise whenever linear projections or multiple nonlinear consumers amortize key-switches.
+  \item \textbf{Dual-Stream \texttt{SwiGLU} ($1.533\times$ vs.\ Shared-Baby \texttt{B2}):} Eliminating the redundant $\mathrm{Conj}(\mathrm{SiLU}(g))$ via split-lane conjugate reuse delivers \textbf{1.533$\times$} per-token speedup vs.\ Shared-Baby \texttt{B2} ($p=0.0002$; \textbf{2.044$\times$} vs.\ Unhoisted \texttt{B1}), honestly reflecting real silicon \texttt{Conj/Rot} overhead without lowering SiLU polynomial degree.
+  \item \textbf{Narrow $n=4$ Matrix Fallback:} At $n=4$, forced complex packing yields no empirical speedup (\textbf{0.987$\times$}, $p=0.295$); under unloaded 9800X3D \texttt{Conj/Rot} ratios our hardware-calibrated ILP automatically falls back to \texttt{RealSwiGLUNonlinear} (verified in \texttt{tests/test\_rns\_ckks\_phase1.py}).
+  \item \textbf{Phase-2 Zero-Header \texttt{sm\_89} CUDA NVRTC Readiness:} \texttt{cuda/rns\_ckks\_sm89.cu} contains \textbf{0 \texttt{\#include} directives} and compiles all 12 batched kernels (Harvey NTT/INTT, 52-bit Montgomery Mul/FMA, Galois-permuted hoisted key-switch inner product, fused \texttt{DSq} pre-step, and \texttt{CrossProd} post-step) strictly on CPU via Ollama \texttt{NVRTC 13.0} (\texttt{38{,}888~B} CUBIN, \texttt{33{,}111~B} PTX, \texttt{0~B} VRAM). Live RTX~4070~Ti~SUPER execution is strictly gated behind \texttt{benchmarks/run\_phase2\_cuda.py}'s fail-closed two-sample GPU quiescence gate ($\ge 3$~s apart, $\ge 14$~GiB free, $\text{SM} < 25\%$, $< 70$~W, Ollama \texttt{size\_vram == 0}, exiting \texttt{rc=3} when busy) and will populate the Phase-2 GPU calibration column upon quiescence.
+\end{itemize}
+
+% ============================================================================
+\section{Reproducibility, Licensing \& Provenance}
+% ============================================================================
+
+Every proof, compiler check, cross-ISA parity test, and real RLWE benchmark is reproduced at \texttt{0~B} GPU via \texttt{scripts/build\_cpp.ps1 -RunTests} and \texttt{uv run --no-sync python scripts/verify\_all.py}. Code is licensed under \textbf{MIT} (\texttt{LICENSE}), formal proofs and benchmark data under \textbf{CC0-1.0} (\texttt{LICENSE-DATA-CC0}), and this monograph and figures under \textbf{CC-BY-4.0} (\texttt{LICENSE-DOCS-CC-BY-4.0}).
+
+\medskip\noindent\textbf{Independent Attribution \& Non-Affiliation:} Independent research by Jordan D.\ Endres (ORCID \texttt{0009-0007-1081-324X}); not affiliated with, endorsed by, sponsored by, or officially connected to Google LLC, Google DeepMind, or Alphabet Inc. Assisted by Gemini~4 Neon~xHigh; all Lean~4.37.0 proofs, Go e-graph tests, cross-ISA parity checks, and hardware benchmarks were independently machine-verified locally.
+
+\end{document}

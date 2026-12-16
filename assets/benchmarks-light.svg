@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 742" width="900" height="742" role="img" aria-labelledby="slotgraph-bench-light-t slotgraph-bench-light-d">
+  <title id="slotgraph-bench-light-t">SlotGraph Measured Ryzen 7 9800X3D AVX-512IFMA Real RLWE &amp; Calibrated ILP Benchmarks</title>
+  <desc id="slotgraph-bench-light-d">Real secret-key encrypted A/B/B/A speedups at N=2^15 L=12 and calibrated full-layer BERT-base speedups at N=2^16 L=24</desc>
+  <defs>
+    <linearGradient id="slotgraph-bench-light-crown" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3085FF"/>
+      <stop offset="50%" stop-color="#7C3AED"/>
+      <stop offset="100%" stop-color="#01AD57"/>
+    </linearGradient>
+    <clipPath id="slotgraph-bench-light-clip">
+      <rect x="8" y="8" width="884" height="726" rx="20"/>
+    </clipPath>
+  </defs>
+  <rect x="8" y="8" width="884" height="726" rx="20" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <g clip-path="url(#slotgraph-bench-light-clip)">
+    <rect x="8" y="8" width="884" height="4" fill="url(#slotgraph-bench-light-crown)"/>
+  </g>
+  <!-- Panel 1 Header -->
+  <text x="36" y="48" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="800" fill="#18191D">1. Real Secret-Key RLWE Interleaved A/B/B/A Speedups (N=2^15, L=12, 8T AVX-512IFMA)</text>
+  <text x="36" y="72" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#5F6368">128-bit HE Std (log2 QP=755, sigma=3.2) · n_boot=5,000 paired bootstrap · 0 B GPU · max L_inf=1.35e-6 vs float64</text>
+  <line x1="431.5" y1="98" x2="431.5" y2="402" stroke="#5F6368" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.65"/>
+  <text x="431.5" y="93" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#5F6368">1.0x</text>
+  <text x="36" y="122" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">Qwen2.5 SwiGLU Dual B=2 vs Unhoisted B1</text>
+  <rect x="344" y="108" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="108" width="178.8" height="20" rx="6" fill="#1A73E8"/>
+  <text x="568" y="123" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">2.04x  (1128 vs 2,305 ms/tok · 26.9b)</text>
+  <text x="36" y="160" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">Qwen2.5 SwiGLU Single vs Unhoisted B1</text>
+  <rect x="344" y="146" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="146" width="174.1" height="20" rx="6" fill="#1A73E8"/>
+  <text x="568" y="161" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.99x  (1159 vs 2,305 ms · 30.2b)</text>
+  <text x="36" y="198" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">BERT-base Q/K Complex Fusion vs Real</text>
+  <rect x="344" y="184" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="184" width="166.4" height="20" rx="6" fill="#188038"/>
+  <text x="568" y="199" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.90x  (789 vs 1,500 ms · p=0.0002)</text>
+  <text x="36" y="236" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">AESPA ResNet-20 Dual DSq vs 2x Real</text>
+  <rect x="344" y="222" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="222" width="161.4" height="20" rx="6" fill="#188038"/>
+  <text x="568" y="237" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.84x  (906 vs 1,671 ms · p=0.0002)</text>
+  <text x="36" y="274" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">Qwen2.5 SwiGLU Dual B=2 vs Shared B2</text>
+  <rect x="344" y="260" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="260" width="134.2" height="20" rx="6" fill="#7C3AED"/>
+  <text x="568" y="275" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.53x  (1128 vs 1,730 ms/tok · p=0.0002)</text>
+  <text x="36" y="312" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">Qwen2.5 SwiGLU Single vs Shared B2</text>
+  <rect x="344" y="298" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="298" width="118.7" height="20" rx="6" fill="#7C3AED"/>
+  <text x="568" y="313" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.36x  (1159 vs 1,572 ms · p=0.0002)</text>
+  <text x="36" y="350" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">4-Stage EvalMod DSq vs 2x Real</text>
+  <rect x="344" y="336" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="336" width="88.4" height="20" rx="6" fill="#B45309"/>
+  <text x="568" y="351" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.01x  (542 vs 548 ms · 2x less HMult)</text>
+  <text x="36" y="388" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">Narrow n=4 Neg-Control (Forced Complex)</text>
+  <rect x="344" y="374" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="374" width="86.4" height="20" rx="6" fill="#94A3B8"/>
+  <text x="568" y="389" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">0.99x  (417 vs 412 ms · neutral)</text>
+  <!-- Divider -->
+  <line x1="36" y1="422" x2="864" y2="422" stroke="#E2E8F0" stroke-width="1.2"/>
+  <!-- Panel 2 Header -->
+  <text x="36" y="462" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="800" fill="#18191D">2. Hardware-Calibrated Full BERT-base Layer (d=768, N=2^16 L=24, log2 QP=1553)</text>
+  <text x="36" y="486" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#5F6368">Measured 9800X3D AVX-512IFMA primitive weights fed into HiGHS + CP-SAT (0.0 gap) · Schedule 100% preserved</text>
+  <text x="36" y="526" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">Rotom-style Real-Slot Unhoisted</text>
+  <rect x="344" y="512" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="512" width="100.0" height="20" rx="6" fill="#94A3B8"/>
+  <text x="568" y="527" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.00x base  (2,016 rots · 4 boots)</text>
+  <text x="36" y="564" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">THOR Real-Slot (CCS)</text>
+  <rect x="344" y="550" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="550" width="115.3" height="20" rx="6" fill="#94A3B8"/>
+  <text x="568" y="565" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.15x  (1,680 rots · 4 boots · 742s)</text>
+  <text x="36" y="602" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">DuetFHE Fixed-Layout Dual-Lane</text>
+  <rect x="344" y="588" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="588" width="120.4" height="20" rx="6" fill="#B45309"/>
+  <text x="568" y="603" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.20x  (1,680 rots · 96 conj · 3b)</text>
+  <text x="36" y="640" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">SlotGraph Joint E-Graph + ILP (3b)</text>
+  <rect x="344" y="626" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="626" width="166.8" height="20" rx="6" fill="#1A73E8"/>
+  <text x="568" y="641" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.67x vs Rotom · 1.45x vs THOR</text>
+  <text x="36" y="678" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#18191D">SlotGraph + MOAI Col-Packed Regime</text>
+  <rect x="344" y="664" width="210" height="20" rx="6" fill="#E8EDF3"/>
+  <rect x="344" y="664" width="185.1" height="20" rx="6" fill="#188038"/>
+  <text x="568" y="679" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.11x over MOAI (0.0 HiGHS=CP-SAT)</text>
+  <!-- Footer -->
+  <text x="36" y="718" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#5F6368">Source: benchmarks/out/phase1_report.json · Exact 0/10,000 cross-ISA mismatches · Phase 2 sm_89 CUDA ready via NVRTC 13.0</text>
+</svg>

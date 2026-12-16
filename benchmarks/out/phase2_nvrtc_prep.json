@@ -1,0 +1,25 @@
+{
+  "phase": "Phase 2 Prep (Pure-CPU NVRTC 13.0 sm_89 Compilation, 0 B GPU VRAM)",
+  "kernel_file": "cuda/rns_ckks_sm89.cu",
+  "arch": "sm_89",
+  "include_count": 0,
+  "nvrtc_ok": true,
+  "cubin_bytes": 38888,
+  "ptx_bytes": 33111,
+  "compile_ms": 607.74,
+  "kernels_compiled": [
+    "ntt_fwd_stage_kernel",
+    "ntt_fwd_finalize_kernel",
+    "ntt_inv_stage_kernel",
+    "ntt_inv_finalize_kernel",
+    "rns_add_mod_kernel",
+    "rns_sub_mod_kernel",
+    "rns_mul_mont_kernel",
+    "rns_mul_mod_kernel",
+    "rns_mul_shoup_vec_kernel",
+    "rns_keyswitch_inner_kernel",
+    "rns_dsq_pre_kernel",
+    "rns_crossprod_post_kernel"
+  ],
+  "compiler_log": ""
+}

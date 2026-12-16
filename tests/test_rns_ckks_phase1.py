@@ -258,6 +258,7 @@ def test_real_weight_swiglu_1t_vs_8t_and_counters(ckks_lib: SlotGraphCKKSLib) ->
 def test_h4_stop_file_rc3_checkpoint(tmp_path: Path) -> None:
     stop = tmp_path / "stop.flag"
     stop.write_text("halt", encoding="utf-8")
+    out_file = tmp_path / "phase1_stop.json"
     env = os.environ.copy()
     env["CUDA_VISIBLE_DEVICES"] = "-1"
     proc = subprocess.run(
@@ -270,6 +271,8 @@ def test_h4_stop_file_rc3_checkpoint(tmp_path: Path) -> None:
             "2",
             "--stop-file",
             str(stop),
+            "--out",
+            str(out_file),
         ],
         cwd=str(REPO_ROOT),
         env=env,
@@ -279,3 +282,5 @@ def test_h4_stop_file_rc3_checkpoint(tmp_path: Path) -> None:
         check=False,
     )
     assert proc.returncode == 3
+    assert out_file.is_file()
+    assert '"interrupted_rc3"' in out_file.read_text(encoding="utf-8")

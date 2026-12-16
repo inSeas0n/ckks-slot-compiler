@@ -1,6 +1,6 @@
 [project]
 name = "slotgraph"
-version = "0.1.0"
+version = "0.9.0"
 description = "SlotGraph (E1): Proof-Carrying Cross-Layer CKKS Complex-Slot & Matrix Packing Compiler"
 requires-python = ">=3.14"
 dependencies = [
@@ -34,10 +34,13 @@ addopts = ["-q"]
 [tool.ruff]
 target-version = "py314"
 line-length = 110
-src = ["src", "tests", "benchmarks"]
+src = ["src", "tests", "benchmarks", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/generate_readme_svgs.py" = ["E501"]
 
 [tool.ty.environment]
 python-version = "3.14"

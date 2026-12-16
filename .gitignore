@@ -17,6 +17,27 @@ go-egraph/bin/
 
 # Lean
 lean/.lake/
+*.olean
+*.ilean
+*.trace
+
+# Native / CUDA / LaTeX build artifacts
+*.dll
+*.so
+*.pyd
+*.obj
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.cubin
+*.ptx
+paper/*.pdf
+paper/*.aux
+paper/*.log
+paper/*.out
+paper/*.toc
 
 # Benchmark scratch / logs
 benchmarks/out/*.tmp
+.agents/

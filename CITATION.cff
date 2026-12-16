@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use this software, formal proofs, or benchmark datasets, please cite this work."
+title: "SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS"
+version: 0.9.0
+date-released: "2026-12-15"
+type: software
+authors:
+  - family-names: Endres
+    given-names: Jordan D.
+    email: jdendres93@gmail.com
+    orcid: "https://orcid.org/0009-0007-1081-324X"
+    website: "https://jordanendres.com"
+repository-code: "https://github.com/inSeas0n/ckks-slot-compiler"
+url: "https://jordanendres.com"
+license:
+  - MIT
+  - CC0-1.0
+  - CC-BY-4.0
+keywords:
+  - homomorphic encryption
+  - CKKS
+  - RNS-CKKS
+  - e-graph
+  - equality saturation
+  - integer linear programming
+  - CP-SAT
+  - Lean 4
+  - AVX-512IFMA
+  - CUDA
+  - privacy-preserving machine learning
+abstract: >-
+  SlotGraph is a proof-carrying four-layer cross-layer compiler and bare-metal cryptographic
+  execution engine for Cheon-Kim-Kim-Song (CKKS) homomorphic neural inference. It unifies
+  complex-plaintext linear matrix fusion, zero-level cyclotomic phase monomial rewriting
+  (M = X^(N/4)), exact 1-HMult dual-lane squaring (DSq) and cross-product identities, and
+  2D/3D Triple-Hoisted BSGS schedules inside a zero-dependency Go DRed-CC v2 e-graph with
+  paired HiGHS and OR-Tools CP-SAT exact extraction, backed by a pure Init-only Lean 4.37.0
+  proof tower (51 audited public theorems and 7/7 failing negative controls), a header-only
+  C++20 50-bit AVX-512IFMA real RNS-CKKS engine with an opcode-driven PlanExecutor, and
+  12 zero-#include sm_89 CUDA kernels pre-compiled via NVRTC 13.0.

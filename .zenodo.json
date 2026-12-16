@@ -1,0 +1,41 @@
+{
+  "title": "SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS",
+  "version": "0.9.0",
+  "upload_type": "software",
+  "publication_date": "2026-12-15",
+  "description": "Proof-carrying cross-layer CKKS complex-slot and matrix packing compiler combining a pure Init-only Lean 4.37.0 proof tower (51 audited public theorems, 7/7 failing negative controls), a zero-dependency Go DRed-CC v2 incremental e-graph engine with standalone Lean proof emission, paired SciPy HiGHS and OR-Tools CP-SAT exact global extraction (0.0 gap parity), a zero-dependency header-only C++20 50-bit AVX-512IFMA real RNS-CKKS engine with an opcode-driven PlanExecutor, and 12 zero-#include sm_89 CUDA NVRTC kernels.",
+  "creators": [
+    {
+      "name": "Endres, Jordan D.",
+      "orcid": "0009-0007-1081-324X"
+    }
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": [
+    "homomorphic encryption",
+    "CKKS",
+    "RNS-CKKS",
+    "e-graph",
+    "equality saturation",
+    "integer linear programming",
+    "CP-SAT",
+    "Lean 4",
+    "AVX-512IFMA",
+    "CUDA",
+    "privacy-preserving machine learning"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/inSeas0n/ckks-slot-compiler",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://jordanendres.com",
+      "relation": "isDocumentedBy",
+      "scheme": "url"
+    }
+  ],
+  "notes": "Hybrid licensing: MIT for code, CC0-1.0 for formal proofs and benchmark data, CC-BY-4.0 for technical monograph and figures. Independent research by Jordan D. Endres; not affiliated with or endorsed by Google LLC or Google DeepMind."
+}
