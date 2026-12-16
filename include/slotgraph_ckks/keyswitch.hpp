@@ -6,6 +6,7 @@
 #include "ckks_context.hpp"
 
 #include <map>
+#include <mutex>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -50,6 +51,7 @@ public:
     std::map<int, SwitchingKey> rot_keys;
 
     // Cached exact BaseConvPlan per (digit_index, level) for ModUp from active digit limbs -> remaining Q_level U P.
+    mutable std::mutex modup_cache_mu_;
     mutable std::map<std::pair<size_t, size_t>, BaseConvPlan> modup_plan_cache;
 
     explicit KeySwitchEngine(const CKKSContext& context) : ctx(context) {}
@@ -144,6 +146,7 @@ public:
 
     void gen_conj_key(const SecretKey& sk, uint64_t seed = 2002ULL) {
         const uint64_t g = ctx.conj_galois_elt();
+        (void)ctx.get_galois_perm(g);
         PolyRNS s_conj(ctx.n, ctx.total_limbs, true);
         ctx.pool->parallel_for(ctx.total_limbs, [&](size_t j) {
             ctx.apply_galois_limb(s_conj.limb(j), sk.s_ntt.limb(j), g);
@@ -156,6 +159,7 @@ public:
                          static_cast<int>(ctx.slots);
         if (norm == 0 || rot_keys.count(norm) > 0) return;
         const uint64_t g = ctx.rotation_galois_elt(norm);
+        (void)ctx.get_galois_perm(g);
         PolyRNS s_rot(ctx.n, ctx.total_limbs, true);
         ctx.pool->parallel_for(ctx.total_limbs, [&](size_t j) {
             ctx.apply_galois_limb(s_rot.limb(j), sk.s_ntt.limb(j), g);
@@ -445,6 +449,7 @@ private:
         size_t level,
         const std::vector<size_t>& src_idx) const {
         const auto key = std::make_pair(digit_idx, level);
+        std::lock_guard<std::mutex> lk(modup_cache_mu_);
         auto it = modup_plan_cache.find(key);
         if (it != modup_plan_cache.end()) {
             return it->second;

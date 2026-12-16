@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -465,6 +466,7 @@ public:
     // at NTT slot i depends ONLY on N (bit-reversal of i!), independent of prime q!).
     std::vector<size_t> ntt_slot_exp;  // odd exponent e_i in [1, 2N-1] evaluated at NTT index i
     std::vector<size_t> exp_to_ntt_slot;  // inverse map: (e - 1)/2 -> NTT index i
+    mutable std::mutex galois_perm_mu_;
     mutable std::map<uint64_t, std::vector<size_t>> galois_perm_cache;
 
     explicit CKKSContext(
@@ -547,6 +549,7 @@ public:
     const std::vector<size_t>& get_galois_perm(uint64_t g) const {
         const uint64_t two_n = 2ULL * static_cast<uint64_t>(n);
         g %= two_n;
+        std::lock_guard<std::mutex> lk(galois_perm_mu_);
         auto it = galois_perm_cache.find(g);
         if (it != galois_perm_cache.end()) {
             return it->second;
