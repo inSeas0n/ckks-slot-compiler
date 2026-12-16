@@ -40,8 +40,18 @@ static double max_complex_err(
 
 int main() {
     std::printf("=== SlotGraph (E1) Phase 1 Native C++20 AVX-512IFMA Verification ===\n");
-    std::printf("CPU AVX-512IFMA supported: %s\n", cpu_supports_avx512ifma() ? "YES" : "NO");
-    SG_CHECK(cpu_supports_avx512ifma(), "Ryzen 7 9800X3D AVX-512IFMA detected");
+    const bool has_ifma = cpu_supports_avx512ifma();
+    std::printf("CPU AVX-512IFMA supported: %s\n", has_ifma ? "YES" : "NO (scalar fallback active)");
+#if defined(_WIN32)
+    SG_CHECK(has_ifma, "Ryzen 7 9800X3D AVX-512IFMA detected");
+#else
+    if (std::getenv("SLOTGRAPH_REQUIRE_IFMA") != nullptr) {
+        SG_CHECK(has_ifma, "AVX-512IFMA required via SLOTGRAPH_REQUIRE_IFMA");
+    } else {
+        SG_CHECK(resolve_isa(IsaMode::AUTO) == (has_ifma ? IsaMode::AVX512_IFMA : IsaMode::SCALAR),
+                 "Runtime ISA dispatch matches CPU capability");
+    }
+#endif
 
     // ------------------------------------------------------------------------
     // 1. 10,000-Limb Bit-Exact Cross-ISA Parity (SCALAR vs AVX512_IFMA, H4!)

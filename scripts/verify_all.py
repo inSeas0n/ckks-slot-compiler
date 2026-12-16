@@ -163,10 +163,11 @@ def audit_go_egraph() -> tuple[bool, list[str]]:
 
 
 def audit_cpp_engine() -> tuple[bool, list[str]]:
-    """Run native C++20 AVX-512IFMA real RNS-CKKS test binary."""
-    exe = ROOT / "build" / "test_rns_ckks.exe"
+    """Run native C++20 AVX-512IFMA / scalar real RNS-CKKS test binary."""
+    exe_name = "test_rns_ckks.exe" if sys.platform == "win32" else "test_rns_ckks"
+    exe = ROOT / "build" / exe_name
     if not exe.exists():
-        return False, ["FAIL missing build/test_rns_ckks.exe (build via scripts/build_cpp.ps1 -RunTests)"]
+        return False, [f"FAIL missing build/{exe_name} (compile cpp/test_rns_ckks.cpp first)"]
     t0 = time.perf_counter()
     proc = subprocess.run(
         [str(exe)],
@@ -179,13 +180,13 @@ def audit_cpp_engine() -> tuple[bool, list[str]]:
     dt = time.perf_counter() - t0
     if proc.returncode != 0:
         out = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
-        return False, [f"FAIL test_rns_ckks.exe rc={proc.returncode} ({dt:.2f}s): {out[-240:]}"]
+        return False, [f"FAIL {exe_name} rc={proc.returncode} ({dt:.2f}s): {out[-240:]}"]
     summary = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()][-1]
-    return True, [f"PASS C++20 AVX-512IFMA RNS-CKKS ({dt:.2f}s): {summary}"]
+    return True, [f"PASS C++20 RNS-CKKS ({dt:.2f}s): {summary}"]
 
 
 def audit_cuda_nvrtc_cpu() -> tuple[bool, list[str]]:
-    """Audit zero-header cuda/rns_ckks_sm89.cu and compile all 12 kernels via CPU NVRTC 13.0."""
+    """Audit zero-header cuda/rns_ckks_sm89.cu, CPU-simulated RLWE parity, and Windows NVRTC 13.0."""
     messages: list[str] = []
     cu_path = ROOT / "cuda" / "rns_ckks_sm89.cu"
     if not cu_path.exists():
@@ -197,7 +198,42 @@ def audit_cuda_nvrtc_cpu() -> tuple[bool, list[str]]:
     messages.append(f"PASS cuda/rns_ckks_sm89.cu: 0 #include directives ({len(cu_src)} chars)")
 
     sys.path.insert(0, str(ROOT / "src"))
-    from slotgraph.cuda_sm89 import compile_cuda_sm89_nvrtc
+    from slotgraph.ckks_bridge import IsaMode, ProfileId, SlotGraphCKKSLib
+    from slotgraph.cuda_sm89 import EXPECTED_KERNEL_NAMES, compile_cuda_sm89_nvrtc
+    from slotgraph.cuda_sm89_driver import (
+        CPUSimulatedCUDADriver,
+        build_gpu_engine_from_runtime,
+        verify_gpu_vs_cpu_rlwe_parity,
+    )
+
+    missing = [k for k in EXPECTED_KERNEL_NAMES if f"void {k}(" not in cu_src]
+    if missing:
+        return False, messages + [f"FAIL missing CUDA kernel symbol(s): {missing}"]
+    messages.append(f"PASS static sm_89 symbol audit: {len(EXPECTED_KERNEL_NAMES)}/21 kernels present")
+
+    ckks_lib = SlotGraphCKKSLib()
+    sim = CPUSimulatedCUDADriver()
+    with ckks_lib.create_context(
+        profile=ProfileId.CKKS_14_COMPACT, isa=IsaMode.AUTO, num_threads=4
+    ) as rt:
+        eng = build_gpu_engine_from_runtime(rt, sim)
+        try:
+            parity = verify_gpu_vs_cpu_rlwe_parity(rt, eng, dim=16, seed=20261215)
+        finally:
+            eng.close()
+    if not parity["all_zero_mismatches"]:
+        return False, messages + [f"FAIL CPUSimulatedCUDADriver RLWE parity: {parity}"]
+    messages.append(
+        "PASS CPUSimulatedCUDADriver 0-drift RLWE parity across 5 ops "
+        f"({len(sim.launch_log)} kernel launches, 0 mismatches)"
+    )
+
+    if sys.platform != "win32":
+        messages.append(
+            f"SKIP Windows-only nvrtc64_130_0.dll compilation on {sys.platform} "
+            "(static zero-#include + 21-kernel + CPU-sim RLWE parity passed)"
+        )
+        return True, messages
 
     res = compile_cuda_sm89_nvrtc(cu_path)
     if (

@@ -50,13 +50,15 @@
     <circle cx="52" cy="52" r="3.5" fill="#FFFFFF"/>
   </g>
   <!-- Title & Subtitle -->
-  <text x="158" y="69" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="33" font-weight="800" fill="#18191D">SlotGraph</text>
-  <rect x="332" y="45" width="128" height="27" rx="13.5" fill="#E8F0FE"/>
-  <text x="396" y="63" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1A73E8">CKKS E-GRAPH</text>
-  <rect x="468" y="45" width="132" height="27" rx="13.5" fill="#E6F4EA"/>
-  <text x="534" y="63" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#188038">AVX-512IFMA</text>
-  <rect x="608" y="45" width="108" height="27" rx="13.5" fill="#F3E8FF"/>
-  <text x="662" y="63" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#7C3AED">LEAN 4.37</text>
+  <text x="158" y="69" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#18191D">SlotGraph</text>
+  <rect x="330" y="45" width="76" height="27" rx="13.5" fill="#E8F0FE"/>
+  <text x="368" y="63" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#1A73E8">v1.0.0</text>
+  <rect x="414" y="45" width="132" height="27" rx="13.5" fill="#E8F0FE"/>
+  <text x="480" y="63" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#1A73E8">CKKS E-GRAPH</text>
+  <rect x="554" y="45" width="132" height="27" rx="13.5" fill="#E6F4EA"/>
+  <text x="620" y="63" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#188038">AVX-512IFMA</text>
+  <rect x="694" y="45" width="110" height="27" rx="13.5" fill="#F3E8FF"/>
+  <text x="749" y="63" text-anchor="middle" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" fill="#7C3AED">LEAN 4.37</text>
   <text x="158" y="99" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="16.5" font-weight="600" fill="#334155">Proof-Carrying Cross-Layer CKKS Complex-Slot &amp; Matrix Packing Compiler</text>
   <text x="158" y="124" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="500" fill="#5F6368">Go DRed-CC v2 E-Graph · Exact HiGHS/CP-SAT ILP · C++20 50-bit RNS-CKKS · Zero-Header sm_89 NVRTC</text>
   <text x="158" y="146" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#5F6368">Jordan D. Endres (Independent Researcher) · MIT Code · CC0-1.0 Proofs/Data · CC-BY-4.0 Monograph</text>

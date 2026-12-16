@@ -78,5 +78,5 @@
   <rect x="344" y="664" width="185.1" height="20" rx="6" fill="#188038"/>
   <text x="568" y="679" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#334155">1.11x over MOAI (0.0 HiGHS=CP-SAT)</text>
   <!-- Footer -->
-  <text x="36" y="718" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#5F6368">Source: benchmarks/out/phase1_report.json · Exact 0/10,000 cross-ISA mismatches · Phase 2 sm_89 CUDA ready via NVRTC 13.0</text>
+  <text x="36" y="718" font-family="'Google Sans Flex', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#5F6368">SlotGraph v1.0.0 · Source: benchmarks/out/phase1_report.json · 0/10,000 ISA mismatches · 21 sm_89 NVRTC kernels</text>
 </svg>

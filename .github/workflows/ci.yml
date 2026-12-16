@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify-all-cpu:
+    runs-on: ubuntu-latest
+    env:
+      CUDA_VISIBLE_DEVICES: "-1"
+      PYTHONUTF8: "1"
+      HIPPO_TELEMETRY: "0"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify LF Endings & SHA256SUMS.txt
+        run: |
+          python3 -c 'import pathlib; b = pathlib.Path("SHA256SUMS.txt").read_bytes(); assert b"\r" not in b, "CRLF in SHA256SUMS.txt"'
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Setup Lean 4.37.0 (elan)
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.37.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go-egraph/go.mod
+
+      - name: Setup uv & Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.14"
+
+      - name: Verify Lean 4.37.0 Pure-Init Tower (51 Public Thms & 7/7 Neg Controls)
+        run: |
+          lake -d lean build
+          for f in lean/CyclotomicPhase.lean lean/BSGSFusion.lean lean/ExtractorSoundness.lean lean/CertVerify.lean; do
+            lean -D warningAsError=true -D warn.sorry=true "$f"
+          done
+
+      - name: Verify Zero-Dep Go DRed-CC v2 E-Graph
+        run: |
+          cd go-egraph
+          CGO_ENABLED=0 go test -v ./...
+
+      - name: Build Native C++20 libslotgraph_ckks.so & Run Standalone Tests
+        run: |
+          mkdir -p build
+          ARCH_FLAGS=""
+          if grep -q "avx512ifma" /proc/cpuinfo && grep -q "avx512f" /proc/cpuinfo && grep -q "avx512vl" /proc/cpuinfo; then
+            ARCH_FLAGS="-mavx512ifma -mavx512f -mavx512vl"
+            echo "Enabling AVX-512IFMA flags: $ARCH_FLAGS"
+          else
+            echo "AVX-512IFMA absent on runner; compiling bit-exact C++20 scalar path"
+          fi
+          g++ -O3 -std=c++20 -ffp-contract=off -fPIC -shared -Wl,-Bsymbolic $ARCH_FLAGS -Iinclude cpp/slotgraph_ckks_capi.cpp -o build/libslotgraph_ckks.so -pthread
+          g++ -O3 -std=c++20 -ffp-contract=off $ARCH_FLAGS -Iinclude cpp/test_rns_ckks.cpp -o build/test_rns_ckks -pthread
+          ./build/test_rns_ckks
+
+      - name: Verify Python, Ruff, Ty, Pytest, CLI & Master Verifier
+        run: |
+          uv sync
+          uv run --no-sync ruff check src tests benchmarks scripts
+          uv run --no-sync ty check --python-platform linux src tests benchmarks scripts
+          uv run --no-sync python -m pytest -v
+          uv run --no-sync slotgraph audit-summary --json
+          uv run --no-sync slotgraph extract --workload swiglu --max-galois-keys 10 --json
+          uv run --no-sync slotgraph compile --workload crossprod_tile --max-galois-keys 10 --json
+          uv run --no-sync slotgraph verify-lean --json
+          uv run --no-sync python scripts/verify_all.py --skip-pytest

@@ -12,3 +12,6 @@
 *.svg text eol=lf
 *.tex text eol=lf
 *.sty text eol=lf
+*.yml text eol=lf
+*.txt text eol=lf
+*.toml text eol=lf

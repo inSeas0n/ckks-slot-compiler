@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -77,9 +78,18 @@ class CUDADriverBackend(Protocol):
 class WinNVCUDADriver:
     """Zero-toolkit `ctypes` wrapper around Windows `nvcuda.dll` (`cuModuleLoadData` + `cuLaunchKernel`)."""
 
+    _drv: Any
+    _ctx: ctypes.c_void_p
+    _mod: ctypes.c_void_p
+    _funcs: dict[str, ctypes.c_void_p]
+    _allocs: set[int]
+    _closed: bool
+
     def __init__(self, cubin: bytes, *, device_index: int = 0) -> None:
         if os.environ.get("CUDA_VISIBLE_DEVICES", "") == "-1":
             raise RuntimeError("Refusing to initialize nvcuda.dll while CUDA_VISIBLE_DEVICES=-1")
+        if sys.platform != "win32":
+            raise RuntimeError("WinNVCUDADriver requires Windows nvcuda.dll")
         if not cubin:
             raise ValueError("Empty CUBIN payload passed to WinNVCUDADriver")
 

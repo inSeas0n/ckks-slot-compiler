@@ -32,8 +32,8 @@ def _theme(dark: bool) -> dict[str, str]:
             "panel": "#161E29",
             "border": "#2A3444",
             "ink": "#F0F6FC",
-            "body": "#C9D1D9",
-            "muted": "#8B949E",
+            "body": "#D0D7E2",
+            "muted": "#C2C9D6",
             "blue": "#58A6FF",
             "blue_soft": "#162A44",
             "green": "#3FB950",
@@ -43,7 +43,7 @@ def _theme(dark: bool) -> dict[str, str]:
             "amber": "#E3B341",
             "amber_soft": "#342812",
             "bar_track": "#212A36",
-            "bar_base": "#485466",
+            "bar_base": "#525D73",
             "glow": "0.14",
         }
     return {
@@ -176,13 +176,15 @@ def build_hero_svg(dark: bool, report: dict[str, Any]) -> str:
     <circle cx="52" cy="52" r="3.5" fill="#FFFFFF"/>
   </g>
   <!-- Title & Subtitle -->
-  <text x="158" y="69" font-family="{FONT_SANS}" font-size="33" font-weight="800" fill="{t["ink"]}">SlotGraph</text>
-  <rect x="332" y="45" width="128" height="27" rx="13.5" fill="{t["blue_soft"]}"/>
-  <text x="396" y="63" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="700" fill="{t["blue"]}">CKKS E-GRAPH</text>
-  <rect x="468" y="45" width="132" height="27" rx="13.5" fill="{t["green_soft"]}"/>
-  <text x="534" y="63" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="700" fill="{t["green"]}">AVX-512IFMA</text>
-  <rect x="608" y="45" width="108" height="27" rx="13.5" fill="{t["violet_soft"]}"/>
-  <text x="662" y="63" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="700" fill="{t["violet"]}">LEAN 4.37</text>
+  <text x="158" y="69" font-family="{FONT_SANS}" font-size="34" font-weight="800" fill="{t["ink"]}">SlotGraph</text>
+  <rect x="330" y="45" width="76" height="27" rx="13.5" fill="{t["blue_soft"]}"/>
+  <text x="368" y="63" text-anchor="middle" font-family="{FONT_SANS}" font-size="13" font-weight="700" fill="{t["blue"]}">v1.0.0</text>
+  <rect x="414" y="45" width="132" height="27" rx="13.5" fill="{t["blue_soft"]}"/>
+  <text x="480" y="63" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="700" fill="{t["blue"]}">CKKS E-GRAPH</text>
+  <rect x="554" y="45" width="132" height="27" rx="13.5" fill="{t["green_soft"]}"/>
+  <text x="620" y="63" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="700" fill="{t["green"]}">AVX-512IFMA</text>
+  <rect x="694" y="45" width="110" height="27" rx="13.5" fill="{t["violet_soft"]}"/>
+  <text x="749" y="63" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="700" fill="{t["violet"]}">LEAN 4.37</text>
   <text x="158" y="99" font-family="{FONT_SANS}" font-size="16.5" font-weight="600" fill="{t["body"]}">Proof-Carrying Cross-Layer CKKS Complex-Slot &amp; Matrix Packing Compiler</text>
   <text x="158" y="124" font-family="{FONT_SANS}" font-size="13.5" font-weight="500" fill="{t["muted"]}">Go DRed-CC v2 E-Graph · Exact HiGHS/CP-SAT ILP · C++20 50-bit RNS-CKKS · Zero-Header sm_89 NVRTC</text>
   <text x="158" y="146" font-family="{FONT_SANS}" font-size="12.5" font-weight="500" fill="{t["muted"]}">Jordan D. Endres (Independent Researcher) · MIT Code · CC0-1.0 Proofs/Data · CC-BY-4.0 Monograph</text>
@@ -359,7 +361,7 @@ def build_benchmarks_svg(dark: bool, report: dict[str, Any]) -> str:
   <text x="36" y="{p2_y + 40}" font-family="{FONT_SANS}" font-size="13.5" font-weight="500" fill="{t["muted"]}">Measured 9800X3D AVX-512IFMA primitive weights fed into HiGHS + CP-SAT (0.0 gap) · Schedule 100% preserved</text>
 {chr(10).join(p2_bars)}
   <!-- Footer -->
-  <text x="36" y="{total_h - 24}" font-family="{FONT_SANS}" font-size="12.5" font-weight="500" fill="{t["muted"]}">Source: benchmarks/out/phase1_report.json · Exact 0/10,000 cross-ISA mismatches · Phase 2 sm_89 CUDA ready via NVRTC 13.0</text>
+  <text x="36" y="{total_h - 24}" font-family="{FONT_SANS}" font-size="12.5" font-weight="500" fill="{t["muted"]}">SlotGraph v1.0.0 · Source: benchmarks/out/phase1_report.json · 0/10,000 ISA mismatches · 21 sm_89 NVRTC kernels</text>
 </svg>
 """
 

@@ -4,8 +4,8 @@
 \setlength{\headheight}{19pt}
 
 \jdCategory{TECHNICAL MONOGRAPH}
-\jdVersion{v0.9.0}
-\jdDate{December 15, 2026}
+\jdVersion{v1.0.0}
+\jdDate{December 16, 2026}
 \jdRunningTitle{SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot Compiler}
 \jdRepo{https://github.com/inSeas0n/ckks-slot-compiler}{github.com/inSeas0n/ckks-slot-compiler}
 \jdWeb{https://jordanendres.com}{jordanendres.com}
@@ -213,8 +213,8 @@ Feeding Table~\ref{tab:prims}'s measured 9800X3D latencies directly back into \t
 \section{Reproducibility, Licensing \& Provenance}
 % ============================================================================
 
-Every proof, compiler check, cross-ISA parity test, and real RLWE benchmark is reproduced at \texttt{0~B} GPU via \texttt{scripts/build\_cpp.ps1 -RunTests} and \texttt{uv run --no-sync python scripts/verify\_all.py}. Code is licensed under \textbf{MIT} (\texttt{LICENSE}), formal proofs and benchmark data under \textbf{CC0-1.0} (\texttt{LICENSE-DATA-CC0}), and this monograph and figures under \textbf{CC-BY-4.0} (\texttt{LICENSE-DOCS-CC-BY-4.0}).
+Every proof, compiler check, cross-ISA parity test, and real RLWE benchmark is reproduced at \texttt{0~B} GPU via \texttt{scripts/build\_cpp.ps1 -RunTests}, \texttt{uv run --no-sync slotgraph verify-lean}, and \texttt{uv run --no-sync python scripts/verify\_all.py}. Code is licensed under \textbf{MIT} (\texttt{LICENSE}), formal proofs and benchmark data under \textbf{CC0-1.0} (\texttt{LICENSE-DATA-CC0}), and this monograph and figures under \textbf{CC-BY-4.0} (\texttt{LICENSE-DOCS-CC-BY-4.0}).
 
-\medskip\noindent\textbf{Independent Attribution \& Non-Affiliation:} Independent research by Jordan D.\ Endres (ORCID \texttt{0009-0007-1081-324X}); not affiliated with, endorsed by, sponsored by, or officially connected to Google LLC, Google DeepMind, or Alphabet Inc. Assisted by Gemini~4 Neon~xHigh; all Lean~4.37.0 proofs, Go e-graph tests, cross-ISA parity checks, and hardware benchmarks were independently machine-verified locally.
+\medskip\noindent\textbf{Affiliation Disclaimer:} This work is independent research by Jordan D.\ Endres (ORCID \texttt{0009-0007-1081-324X}) and is not affiliated with, endorsed by, sponsored by, or officially connected to Google LLC, Google DeepMind, or Alphabet Inc. Any references to Gemini or Google products denote third-party tools used or evaluated; all trademarks belong to their respective owners. Assisted by Gemini~4 Neon~xHigh; all Lean~4.37.0 proofs, Go e-graph tests, cross-ISA parity checks, and hardware benchmarks were independently machine-verified locally.
 
 \end{document}

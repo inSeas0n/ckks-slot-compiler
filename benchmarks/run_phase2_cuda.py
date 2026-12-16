@@ -24,6 +24,8 @@ from slotgraph.ckks_bridge import IsaMode, ProfileId, SlotGraphCKKSLib
 from slotgraph.cost_model import CostModel
 from slotgraph.cuda_sm89 import (
     CUDA_KERNEL_PATH,
+    EXPECTED_KERNEL_NAMES,
+    audit_zero_headers,
     check_two_sample_gpu_quiescence,
     compile_cuda_sm89_nvrtc,
 )
@@ -157,30 +159,58 @@ def main() -> int:
         print("[rc=3] Stop file present; halting cleanly before CUDA launch.")
         return 3
 
-    # Step 1: Always run pure-CPU NVRTC 13.0 compilation first (0 B GPU VRAM!).
-    comp = compile_cuda_sm89_nvrtc(CUDA_KERNEL_PATH, arch="sm_89")
-    prep_report: dict[str, Any] = {
-        "phase": "Phase 2 Prep (Pure-CPU NVRTC 13.0 sm_89 Compilation, 0 B GPU VRAM)",
-        "kernel_file": "cuda/rns_ckks_sm89.cu",
-        "arch": comp.arch,
-        "include_count": comp.include_count,
-        "nvrtc_ok": comp.ok,
-        "cubin_bytes": comp.cubin_bytes,
-        "ptx_bytes": comp.ptx_bytes,
-        "compile_ms": comp.compile_ms,
-        "kernels_compiled": list(comp.kernels_present),
-        "compiler_log": comp.log,
-    }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(prep_report, indent=2) + "\n", encoding="utf-8", newline="\n")
-    if not comp.ok:
-        print(f"[FAIL] NVRTC sm_89 compile failed:\n{comp.log}", file=sys.stderr)
-        return 1
-    print(
-        f"[PASS] Pure-CPU NVRTC 13.0 compiled {len(comp.kernels_present)} sm_89 kernels "
-        f"(CUBIN={comp.cubin_bytes} B, PTX={comp.ptx_bytes} B, 0 #includes, "
-        f"{comp.compile_ms:.1f} ms, 0 B VRAM)"
-    )
+    # Step 1: Run pure-CPU NVRTC 13.0 compilation on Windows (0 B GPU VRAM), or static CUDA audit on POSIX.
+    cubin_bytes_raw = b""
+    if sys.platform == "win32":
+        comp = compile_cuda_sm89_nvrtc(CUDA_KERNEL_PATH, arch="sm_89")
+        cubin_bytes_raw = comp.cubin
+        prep_report: dict[str, Any] = {
+            "phase": "Phase 2 Prep (Pure-CPU NVRTC 13.0 sm_89 Compilation, 0 B GPU VRAM)",
+            "kernel_file": "cuda/rns_ckks_sm89.cu",
+            "arch": comp.arch,
+            "include_count": comp.include_count,
+            "nvrtc_ok": comp.ok,
+            "cubin_bytes": comp.cubin_bytes,
+            "ptx_bytes": comp.ptx_bytes,
+            "compile_ms": comp.compile_ms,
+            "kernels_compiled": list(comp.kernels_present),
+            "compiler_log": comp.log,
+        }
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(prep_report, indent=2) + "\n", encoding="utf-8", newline="\n")
+        if not comp.ok:
+            print(f"[FAIL] NVRTC sm_89 compile failed:\n{comp.log}", file=sys.stderr)
+            return 1
+        print(
+            f"[PASS] Pure-CPU NVRTC 13.0 compiled {len(comp.kernels_present)} sm_89 kernels "
+            f"(CUBIN={comp.cubin_bytes} B, PTX={comp.ptx_bytes} B, 0 #includes, "
+            f"{comp.compile_ms:.1f} ms, 0 B VRAM)"
+        )
+    else:
+        src = CUDA_KERNEL_PATH.read_text(encoding="utf-8")
+        inc_cnt = audit_zero_headers(CUDA_KERNEL_PATH)
+        present = [k for k in EXPECTED_KERNEL_NAMES if f"void {k}(" in src]
+        prep_report = {
+            "phase": "Phase 2 Prep (POSIX Static Zero-Header sm_89 Audit, 0 B GPU VRAM)",
+            "kernel_file": "cuda/rns_ckks_sm89.cu",
+            "arch": "sm_89",
+            "include_count": inc_cnt,
+            "nvrtc_skipped_platform": sys.platform,
+            "kernels_present": present,
+        }
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(prep_report, indent=2) + "\n", encoding="utf-8", newline="\n")
+        if inc_cnt != 0 or len(present) != len(EXPECTED_KERNEL_NAMES):
+            print(
+                f"[FAIL] Static CUDA audit failed: includes={inc_cnt}, "
+                f"kernels={len(present)}/{len(EXPECTED_KERNEL_NAMES)}",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"[PASS] POSIX static CUDA audit: {len(present)}/21 sm_89 kernels, 0 #includes "
+            "(Windows NVRTC DLL skipped on POSIX)"
+        )
 
     if args.simulate_cpu:
         ckks_lib = SlotGraphCKKSLib()
@@ -214,7 +244,7 @@ def main() -> int:
         return 3
 
     print(f"[QUIESCENT] {verdict.reason}. Launching sm_89 RLWE parity & calibration...")
-    gpu_report = _run_live_sm89_suite(comp.cubin, repeats=args.repeats)
+    gpu_report = _run_live_sm89_suite(cubin_bytes_raw, repeats=args.repeats)
     gpu_report["nvrtc_compile"] = prep_report
     gpu_report["quiescence_verdict"] = verdict.reason
     args.gpu_out.parent.mkdir(parents=True, exist_ok=True)

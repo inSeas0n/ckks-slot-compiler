@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -310,7 +311,8 @@ class GoEGraphBridge:
             repo_root = Path(__file__).resolve().parents[2]
         self.repo_root = repo_root
         self.go_dir = repo_root / "go-egraph"
-        self.exe_path = self.go_dir / "bin" / "slotgraph-egraph.exe"
+        exe_name = "slotgraph-egraph.exe" if sys.platform == "win32" else "slotgraph-egraph"
+        self.exe_path = self.go_dir / "bin" / exe_name
 
     def ensure_binary(self) -> Path:
         if self.exe_path.is_file():
