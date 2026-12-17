@@ -2,9 +2,9 @@
   "@context": "https://w3id.org/codemeta/3.0",
   "@type": "SoftwareSourceCode",
   "name": "ckks-slot-compiler",
-  "version": "1.0.0",
-  "datePublished": "2026-12-16",
-  "dateModified": "2026-12-16",
+  "version": "1.1.0",
+  "datePublished": "2026-12-17",
+  "dateModified": "2026-12-17",
   "description": "Proof-carrying cross-layer CKKS complex-slot and matrix packing compiler with pure Init-only Lean 4.37.0 proofs, zero-dependency Go DRed-CC v2 e-graph, paired HiGHS/CP-SAT exact extraction, zero-dependency C++20 50-bit AVX-512IFMA real RNS-CKKS engine, and zero-header sm_89 CUDA NVRTC kernels.",
   "author": [
     {

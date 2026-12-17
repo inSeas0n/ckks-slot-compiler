@@ -25,7 +25,7 @@ from slotgraph.ir import CircuitIR, CircuitNode, Packing
 
 
 def test_version_and_shim_reexports() -> None:
-    assert __version__ == "1.0.0"
+    assert __version__ == "1.1.0"
     assert callable(compile_ckks_plan)
     assert callable(extract_optimal_plan)
     assert callable(verify_circuit_lean)
@@ -137,7 +137,7 @@ def test_installed_slotgraph_cli_outside_cwd_without_pythonpath(tmp_path: Path) 
     )
     assert p_audit.returncode == 0, f"audit-summary failed: {p_audit.stderr}\n{p_audit.stdout}"
     d_audit = json.loads(p_audit.stdout)
-    assert d_audit["version"] == "1.0.0"
+    assert d_audit["version"] == "1.1.0"
     assert d_audit["zero_gpu_enforced"] is True
     assert d_audit["cuda_zero_includes"] is True
     assert d_audit["lean_audited_public_theorems"] == 51

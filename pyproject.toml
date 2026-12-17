@@ -1,6 +1,6 @@
 [project]
 name = "slotgraph"
-version = "1.0.0"
+version = "1.1.0"
 description = "SlotGraph (E1): Proof-Carrying Cross-Layer CKKS Complex-Slot & Matrix Packing Compiler"
 requires-python = ">=3.14"
 dependencies = [

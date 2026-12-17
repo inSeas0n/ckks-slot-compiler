@@ -1,4 +1,4 @@
-# SlotGraph (`inSeas0n/ckks-slot-compiler`, v1.0.0)
+# SlotGraph (`inSeas0n/ckks-slot-compiler`, v1.1.0)
 > Proof-Carrying Cross-Layer CKKS Complex-Slot & Matrix Packing Compiler: Pure-`Init` Lean 4.37.0 Proof Tower, Zero-Dep Go `DRed-CC v2` E-Graph, Exact `HiGHS == CP-SAT` ILP, Zero-Dep C++20 `AVX-512IFMA` Real RNS-CKKS Engine & `21` Zero-Header `sm_89` CUDA Kernels (Strictly `0 B` GPU). Independent research by Jordan D. Endres (ORCID `0009-0007-1081-324X`, https://jordanendres.com); not affiliated with or endorsed by Google LLC or Google DeepMind.
 
 ## Core Entrypoints
@@ -6,7 +6,7 @@
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md): Full Phase-0 decremental ablations, 9800X3D primitive latencies, interleaved `A/B/B/A` tables, and honest `H5` regime boundaries.
 - [src/slotgraph/shim.py](src/slotgraph/shim.py) & [src/slotgraph/cli.py](src/slotgraph/cli.py): Fail-closed Python API (`compile_ckks_plan`, `extract_optimal_plan`, `verify_circuit_lean`, `assert_verified`) and `slotgraph` CLI (`compile|extract|verify-lean|audit-summary`).
 - [lean/](lean/) & [go-egraph/](go-egraph/): `51` audited public Pure-`Init` Lean 4.37.0 theorems (`CyclotomicPhase`, `BSGSFusion`, `ExtractorSoundness`, `CertVerify`), `7/7` failing `lean/neg/*.lean` controls (`rc=1`), and zero-dep Go `DRed-CC v2` e-graph with Lean cert emission.
-- [include/slotgraph_ckks/](include/slotgraph_ckks/), [cpp/](cpp/) & [cuda/rns_ckks_sm89.cu](cuda/rns_ckks_sm89.cu): 50-bit `AVX-512IFMA` real RNS-CKKS engine (`0/10,000` scalar mismatches), `PlanExecutor`, and `21` zero-`#include` `sm_89` CUDA kernels (`0`-drift `CPUSimulatedCUDADriver` parity; live GPU timing reserved for `v1.1.0`).
+- [include/slotgraph_ckks/](include/slotgraph_ckks/), [cpp/](cpp/) & [cuda/rns_ckks_sm89.cu](cuda/rns_ckks_sm89.cu): 50-bit `AVX-512IFMA` real RNS-CKKS engine (`0/10,000` scalar mismatches), `PlanExecutor`, and `21` zero-`#include` `sm_89` CUDA kernels (`0`-drift `CPUSimulatedCUDADriver` parity; live GPU timing reserved for a future GPU release).
 
 ## Reproducible Verification (`0 B` GPU)
 - `sha256sum -c SHA256SUMS.txt`

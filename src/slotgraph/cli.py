@@ -138,7 +138,7 @@ def _cmd_audit_summary(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="slotgraph",
-        description="SlotGraph v1.0.0: Proof-Carrying Cross-Layer CKKS Complex-Slot Compiler (0 B GPU)",
+        description="SlotGraph v1.1.0: Proof-Carrying Cross-Layer CKKS Complex-Slot Compiler (0 B GPU)",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)

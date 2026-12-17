@@ -1,8 +1,8 @@
 {
   "title": "SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "upload_type": "software",
-  "publication_date": "2026-12-16",
+  "publication_date": "2026-12-17",
   "description": "Proof-carrying cross-layer CKKS complex-slot and matrix packing compiler combining a pure Init-only Lean 4.37.0 proof tower (51 audited public theorems, 7/7 failing negative controls), a zero-dependency Go DRed-CC v2 incremental e-graph engine with standalone Lean proof emission, paired SciPy HiGHS and OR-Tools CP-SAT exact global extraction (0.0 gap parity), a zero-dependency header-only C++20 50-bit AVX-512IFMA real RNS-CKKS engine with an opcode-driven PlanExecutor, and 21 zero-#include sm_89 CUDA NVRTC kernels with a zero-toolkit nvcuda.dll driver host.",
   "creators": [
     {

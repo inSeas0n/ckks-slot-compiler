@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/inSeas0n/ckks-slot-compiler/releases/tag/v1.0.0"><img src="https://img.shields.io/github/v/release/inSeas0n/ckks-slot-compiler?style=flat-square&color=1a73e8&label=Release" alt="Release v1.0.0"></a>
+  <a href="https://github.com/inSeas0n/ckks-slot-compiler/releases/tag/v1.1.0"><img src="https://img.shields.io/github/v/release/inSeas0n/ckks-slot-compiler?style=flat-square&color=1a73e8&label=Release" alt="Release v1.1.0"></a>
   <a href="https://doi.org/10.5281/zenodo.25276496"><img src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25276496-1a73e8?style=flat-square" alt="Zenodo v1.0.0 DOI"></a>
   <a href="https://github.com/inSeas0n/ckks-slot-compiler/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/inSeas0n/ckks-slot-compiler/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT_%2F_CC0_%2F_CC--BY-188038?style=flat-square" alt="Licenses: MIT, CC0-1.0, CC-BY-4.0"></a>
@@ -19,7 +19,7 @@
 > **[@inSeas0n Research Constellation](https://github.com/inSeas0n)** · [Pillar III · Formal Verification & Silicon](https://jordanendres.com/systems) · Related: [`dred-egglog`](https://github.com/inSeas0n/dred-egglog) · [`kernelguard-frontier`](https://github.com/inSeas0n/kernelguard-frontier) · [`bpfcert-frontier`](https://github.com/inSeas0n/bpfcert-frontier) · [`zklut-frontier`](https://github.com/inSeas0n/zklut-frontier) · [Agent Index](llms.txt) · [All Repos](https://github.com/inSeas0n/inSeas0n/blob/main/docs/CATALOG.md)
 <!-- fleet:constellation:end -->
 
-# SlotGraph (`v1.0.0`): Proof-Carrying Cross-Layer CKKS Complex-Slot Compiler
+# SlotGraph (`v1.1.0`): Proof-Carrying Cross-Layer CKKS Complex-Slot Compiler
 
 **Pure-`Init` Lean 4.37.0 + Zero-Dep Go `DRed-CC v2` E-Graph + Exact `HiGHS == CP-SAT` ILP + Zero-Dep C++20 `AVX-512IFMA` Real RNS-CKKS & `21` Zero-Header `sm_89` CUDA Kernels (`0 B` GPU)**
 
@@ -36,7 +36,7 @@ Existing CKKS compilers split across real-slot linear planners (`Fhelipe`, `Roto
 **SlotGraph** unifies both sides in one proof-carrying four-layer compiler:
 
 1. **Formal Core (`lean/`, `go-egraph/`, `src/slotgraph/`):** `51` audited public Pure-`Init` Lean 4.37.0 theorems (`0` Mathlib/Std/`sorryAx`/`native_decide`/`grind`) + `7/7` failing negative controls (`rc = 1`), zero-dep Go `DRed-CC v2` e-graph with Lean cert emission, and paired `HiGHS == CP-SAT` (`0.0` gap) + `Z3` extraction.
-2. **Real RNS-CKKS & `sm_89` CUDA (`include/slotgraph_ckks/`, `cuda/`):** 50-bit `AVX-512IFMA` Harvey-Shoup NTT & Montgomery engine (`0/10,000` scalar mismatches), $`\ge 128`$-bit HE Standard RLWE (`N=2^15, 2^16`), `PlanExecutor`, and `21` zero-`#include` `sm_89` NVRTC kernels (`0`-drift `CPUSimulatedCUDADriver` parity; live GPU timing reserved for `v1.1.0`).
+2. **Real RNS-CKKS & `sm_89` CUDA (`include/slotgraph_ckks/`, `cuda/`):** 50-bit `AVX-512IFMA` Harvey-Shoup NTT & Montgomery engine (`0/10,000` scalar mismatches), $`\ge 128`$-bit HE Standard RLWE (`N=2^15, 2^16`), `PlanExecutor`, and `21` zero-`#include` `sm_89` NVRTC kernels (`0`-drift `CPUSimulatedCUDADriver` parity; live GPU timing reserved for a future GPU release).
 3. **Drop-In Shim & `slotgraph` CLI (`src/slotgraph/shim.py`, `cli.py`):** 1-line extraction, `PlanExecutor` lowering, Lean verification, and fail-closed `REAL_ONLY` (`H3`) enforcement.
 
 ---
@@ -86,7 +86,24 @@ Pinned to [`phase1_report.json`](benchmarks/out/phase1_report.json) (`N=2^15 L=1
 | **4-Stage `EvalMod` (`B=2`)** | Dual `DSq` vs `2x` Real (`H5`) | `1.010x` (`0.177`, neutral) | `1.35e-06` (`19.5b`) |
 | **Narrow `n=4` Neg-Control** | Forced Complex vs `B2` (`H5`) | `0.987x` (`0.295`, neutral) | `1.77e-10` (`32.4b`) |
 
-> **Honest Scope (`H5`):** Standalone `EvalMod` halves `HMult`s (`8 -> 4`) while trading `4` `HMult`s for `4` `Conj`s (`1.010x`, neutral). Narrow `n=4` falls back to real slots under unloaded 9800X3D ratios. Live RTX 4070 Ti SUPER `run_phase2_cuda.py` timing is reserved for `v1.1.0`.
+> **Honest Scope (`H5`):** Standalone `EvalMod` halves `HMult`s (`8 -> 4`) while trading `4` `HMult`s for `4` `Conj`s (`1.010x`, neutral). Narrow `n=4` falls back to real slots under unloaded 9800X3D ratios. Live RTX 4070 Ti SUPER `run_phase2_cuda.py` timing remains deferred to a future GPU release (`v1.1.0` stays strictly `0 B` GPU).
+
+---
+
+## v1.1.0 Go E-Graph Performance (Wave G5-FrontierVNext)
+
+`v1.1.0` mirrors the `dred-egglog` `v1.1.0` `noscan` arena/WCOJ/tag-guard engine and opt-in `GOEXPERIMENT=simd` AVX-512 kernels into `go-egraph/` (10-round ABBA vs. `v1.0.0`, Ryzen 7 9800X3D, `0` external Go deps, 100% Lean/ILP parity):
+
+| Benchmark | `v1.0.0` (`v1`) | `v1.1.0` (`v1`) | `v1.1.0` (`v4+simd`) | Allocs (`v1.0.0 -> v1.1.0`) |
+| :--- | :---: | :---: | :---: | :---: |
+| `ComplexFusionDiamondSaturateRetract` | `7.81 ms` | **`2.08 ms` (`3.76x`)** | **`2.23 ms` (`3.50x`, `p=1.83e-4`)** | `16,934 -> 387` (`728 KB -> 203 KB`) |
+| `CyclicRotationRingSaturateRetract` | `1.059 ms` | **`287.1 us` (`3.69x`)** | **`286.2 us` (`3.70x`, `p=1.83e-4`)** | `1,310 -> 120` (`72.5 KB -> 30.8 KB`) |
+| `FullLoadAndSaturateSwiGLU48` | `10.09 ms` | **`3.47 ms` (`2.90x`)** | **`3.33 ms` (`3.03x`, `p=1.83e-4`)** | **`40,672 -> 1,432`** (`9.82 MB -> 6.16 MB`) |
+
+```bash
+# Opt-in AVX-512 build (Go 1.27+, strictly CGO_ENABLED=0, kernel32.dll-only on Windows)
+CGO_ENABLED=0 GOAMD64=v4 GOEXPERIMENT=simd go -C go-egraph build -trimpath -o bin/slotgraph-egraph ./cmd/slotgraph-egraph
+```
 
 ---
 

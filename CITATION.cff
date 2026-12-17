@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: "If you use this software, formal proofs, or benchmark datasets, please cite this work."
 title: "SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS"
-version: 1.0.0
-date-released: "2026-12-16"
+version: 1.1.0
+date-released: "2026-12-17"
 doi: "10.5281/zenodo.25276496"
 identifiers:
   - type: doi
