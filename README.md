@@ -8,7 +8,7 @@
 
 <p align="center">
   <a href="https://github.com/inSeas0n/ckks-slot-compiler/releases/tag/v1.1.0"><img src="https://img.shields.io/github/v/release/inSeas0n/ckks-slot-compiler?style=flat-square&color=1a73e8&label=Release" alt="Release v1.1.0"></a>
-  <a href="https://doi.org/10.5281/zenodo.25276496"><img src="https://img.shields.io/badge/DOI-10.5281%2Fzenodo.25276496-1a73e8?style=flat-square" alt="Zenodo v1.0.0 DOI"></a>
+  <a href="https://doi.org/10.5281/zenodo.25316901"><img src="https://img.shields.io/badge/v1.1.0_DOI-10.5281%2Fzenodo.25316901-1a73e8?style=flat-square" alt="Zenodo v1.1.0 DOI"></a>
   <a href="https://github.com/inSeas0n/ckks-slot-compiler/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/inSeas0n/ckks-slot-compiler/ci.yml?branch=main&style=flat-square&label=CI" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT_%2F_CC0_%2F_CC--BY-188038?style=flat-square" alt="Licenses: MIT, CC0-1.0, CC-BY-4.0"></a>
   <a href="https://jordanendres.com/systems"><img src="https://img.shields.io/badge/Hub-jordanendres.com-7472fe?style=flat-square" alt="Systems Hub"></a>

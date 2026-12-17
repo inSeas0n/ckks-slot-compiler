@@ -3,11 +3,11 @@ message: "If you use this software, formal proofs, or benchmark datasets, please
 title: "SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS"
 version: 1.1.0
 date-released: "2026-12-17"
-doi: "10.5281/zenodo.25276496"
+doi: "10.5281/zenodo.25316901"
 identifiers:
   - type: doi
-    value: "10.5281/zenodo.25276496"
-    description: "Zenodo archival DOI for v1.0.0"
+    value: "10.5281/zenodo.25316901"
+    description: "Zenodo archival DOI for v1.1.0"
   - type: doi
     value: "10.5281/zenodo.25276495"
     description: "Zenodo concept DOI representing all versions (latest release)"
