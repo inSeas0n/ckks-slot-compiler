@@ -17,20 +17,20 @@ type normFile struct {
 	attrs    []NodeAttr
 }
 
-type termAttrKey struct {
-	term RawID
-	key  uint8
+func packTermAttrKey(term RawID, key uint8) uint64 {
+	return (uint64(key) << 32) | uint64(term)
 }
 
-type opClassKey struct {
-	op  OpID
-	cid ClassID
+func packOpClassKey(op OpID, cid ClassID) uint64 {
+	return (uint64(op) << 32) | uint64(cid)
 }
 
-type relColKey struct {
-	rel RelID
-	col uint8
-	cid ClassID
+func packRelColKey(rel RelID, col uint8, cid ClassID) uint64 {
+	return (uint64(rel) << 40) | (uint64(col) << 32) | uint64(cid)
+}
+
+func packAttrValKey(key uint8, val uint32) uint64 {
+	return (uint64(key) << 32) | uint64(val)
 }
 
 type latGuardWitness struct {
@@ -251,16 +251,16 @@ type Engine struct {
 	termSkolems    []map[DerivID]struct{} // indexed by RawID
 	activeTermByOp map[OpID]map[RawID]struct{}
 	termOpClass    []ClassID // indexed by RawID; InvalidClass when unset
-	termsByOpClass map[opClassKey]map[RawID]struct{}
+	termsByOpClass map[uint64]map[RawID]struct{}
 
-	activeAttrsByTK map[termAttrKey]map[uint32]struct{}
-	activeAttrTerms map[attrValKey]map[RawID]struct{}
+	activeAttrsByTK map[uint64]map[uint32]struct{}
+	activeAttrTerms map[uint64]map[RawID]struct{}
 
 	factRank       map[FactKey]uint32
 	factSupports   map[FactKey]map[DerivID]struct{}
 	factCanonKey   map[FactKey]canonFactKey
 	quotIndex      map[RelID]map[canonFactKey]map[FactKey]struct{}
-	quotByCol      map[relColKey]map[canonFactKey]struct{}
+	quotByCol      map[uint64]map[canonFactKey]struct{}
 	vertexFactUses []map[FactKey]struct{} // indexed by RawID
 
 	vertexDerivedLats [][MaxLattices]map[DerivID]uint64 // indexed by RawID
@@ -397,11 +397,6 @@ func (e *Engine) freeDerivSet(m map[DerivID]struct{}) {
 	e.derivSetPool = append(e.derivSetPool, m)
 }
 
-type attrValKey struct {
-	key uint8
-	val uint32
-}
-
 // NewEngine creates a new Decremental Egglog engine with normalized Config defaults.
 func NewEngine(cfg Config) *Engine {
 	cfg = normalizeConfig(cfg)
@@ -484,7 +479,7 @@ func (e *Engine) resetDerivedState() {
 		e.termOpClass[i] = InvalidClass
 	}
 	if e.termsByOpClass == nil {
-		e.termsByOpClass = make(map[opClassKey]map[RawID]struct{})
+		e.termsByOpClass = make(map[uint64]map[RawID]struct{})
 	} else {
 		for _, m := range e.termsByOpClass {
 			e.freeRawSet(m)
@@ -493,12 +488,12 @@ func (e *Engine) resetDerivedState() {
 	}
 
 	if e.activeAttrsByTK == nil {
-		e.activeAttrsByTK = make(map[termAttrKey]map[uint32]struct{})
+		e.activeAttrsByTK = make(map[uint64]map[uint32]struct{})
 	} else {
 		clear(e.activeAttrsByTK)
 	}
 	if e.activeAttrTerms == nil {
-		e.activeAttrTerms = make(map[attrValKey]map[RawID]struct{})
+		e.activeAttrTerms = make(map[uint64]map[RawID]struct{})
 	} else {
 		clear(e.activeAttrTerms)
 	}
@@ -532,7 +527,7 @@ func (e *Engine) resetDerivedState() {
 		}
 	}
 	if e.quotByCol == nil {
-		e.quotByCol = make(map[relColKey]map[canonFactKey]struct{})
+		e.quotByCol = make(map[uint64]map[canonFactKey]struct{})
 	} else {
 		for _, m := range e.quotByCol {
 			e.freeCanonSet(m)
@@ -917,7 +912,7 @@ func (e *Engine) ForEachFactByCol(rel RelID, col uint8, cid ClassID, fn func(Fac
 	if cid == InvalidClass {
 		return
 	}
-	cks := e.quotByCol[relColKey{rel: rel, col: col, cid: cid}]
+	cks := e.quotByCol[packRelColKey(rel, col, cid)]
 	if len(cks) == 0 {
 		return
 	}
@@ -940,7 +935,7 @@ func (e *Engine) QueryFactsByCol(rel RelID, col uint8, cid ClassID) []FactKey {
 	if cid == InvalidClass {
 		return nil
 	}
-	cks := e.quotByCol[relColKey{rel: rel, col: col, cid: cid}]
+	cks := e.quotByCol[packRelColKey(rel, col, cid)]
 	if len(cks) == 0 {
 		return nil
 	}
@@ -1705,13 +1700,13 @@ func (e *Engine) syncVertexActiveUse(v RawID) {
 }
 
 func (e *Engine) addActiveAttr(a NodeAttr) {
-	tk := termAttrKey{term: a.Term, key: a.Key}
+	tk := packTermAttrKey(a.Term, a.Key)
 	if e.activeAttrsByTK[tk] == nil {
 		e.activeAttrsByTK[tk] = make(map[uint32]struct{})
 	}
 	e.activeAttrsByTK[tk][a.Val] = struct{}{}
 
-	avk := attrValKey{key: a.Key, val: a.Val}
+	avk := packAttrValKey(a.Key, a.Val)
 	if e.activeAttrTerms[avk] == nil {
 		e.activeAttrTerms[avk] = make(map[RawID]struct{})
 	}
@@ -1719,14 +1714,14 @@ func (e *Engine) addActiveAttr(a NodeAttr) {
 }
 
 func (e *Engine) removeActiveAttr(a NodeAttr) {
-	tk := termAttrKey{term: a.Term, key: a.Key}
+	tk := packTermAttrKey(a.Term, a.Key)
 	if m := e.activeAttrsByTK[tk]; m != nil {
 		delete(m, a.Val)
 		if len(m) == 0 {
 			delete(e.activeAttrsByTK, tk)
 		}
 	}
-	avk := attrValKey{key: a.Key, val: a.Val}
+	avk := packAttrValKey(a.Key, a.Val)
 	if m := e.activeAttrTerms[avk]; m != nil {
 		delete(m, a.Term)
 		if len(m) == 0 {
@@ -1736,7 +1731,7 @@ func (e *Engine) removeActiveAttr(a NodeAttr) {
 }
 
 func (e *Engine) hasActiveAttr(a NodeAttr) bool {
-	m := e.activeAttrsByTK[termAttrKey{term: a.Term, key: a.Key}]
+	m := e.activeAttrsByTK[packTermAttrKey(a.Term, a.Key)]
 	if m == nil {
 		return false
 	}
@@ -2542,7 +2537,7 @@ func (e *Engine) killTermInPhase1(
 	}
 	e.wcoj.invalidateOp(tk.Op)
 	if oldC := e.termOpClass[t]; oldC != InvalidClass {
-		k := opClassKey{op: tk.Op, cid: oldC}
+		k := packOpClassKey(tk.Op, oldC)
 		if m := e.termsByOpClass[k]; m != nil {
 			delete(m, t)
 			if len(m) == 0 {
@@ -3066,7 +3061,7 @@ func (e *Engine) activateTerm(t RawID, rank uint32) {
 func (e *Engine) setTermOpClass(t RawID, cid ClassID) {
 	op := e.terms[t].Op
 	e.termOpClass[t] = cid
-	k := opClassKey{op: op, cid: cid}
+	k := packOpClassKey(op, cid)
 	if e.termsByOpClass[k] == nil {
 		e.termsByOpClass[k] = e.allocRawSet()
 	}
@@ -3080,7 +3075,7 @@ func (e *Engine) moveTermOpClass(t RawID, newC ClassID) {
 		if oldC == newC {
 			return
 		}
-		okKey := opClassKey{op: op, cid: oldC}
+		okKey := packOpClassKey(op, oldC)
 		if m := e.termsByOpClass[okKey]; m != nil {
 			delete(m, t)
 			if len(m) == 0 {
@@ -3154,7 +3149,7 @@ func (e *Engine) insertFactQuotIndex(fk FactKey, ck canonFactKey) {
 		bucket = e.allocFactBucket()
 		byRel[ck] = bucket
 		for col := uint8(0); col < ck.Arity; col++ {
-			rck := relColKey{rel: ck.Rel, col: col, cid: ck.Args[col]}
+			rck := packRelColKey(ck.Rel, col, ck.Args[col])
 			if e.quotByCol[rck] == nil {
 				e.quotByCol[rck] = e.allocCanonSet()
 			}
@@ -3179,7 +3174,7 @@ func (e *Engine) removeFactQuotIndex(fk FactKey, ck canonFactKey) {
 		delete(byRel, ck)
 		e.freeFactBucket(bucket)
 		for col := uint8(0); col < ck.Arity; col++ {
-			rck := relColKey{rel: ck.Rel, col: col, cid: ck.Args[col]}
+			rck := packRelColKey(ck.Rel, col, ck.Args[col])
 			if m := e.quotByCol[rck]; m != nil {
 				delete(m, ck)
 				if len(m) == 0 {
@@ -3525,6 +3520,27 @@ func (e *Engine) fireRuleSemiNaive(rIdx int, delta *semiNaiveDelta) {
 	if len(r.Body) == 0 {
 		return
 	}
+	// O(1) rule-level fail-fast: if any required relation or operator is completely empty,
+	// this rule cannot match ANY delta item (instantly skips disabled rule groups!).
+	for i := range r.Body {
+		atom := r.Body[i]
+		switch atom.Kind {
+		case AtomRel:
+			byRel := e.quotIndex[atom.Rel]
+			if len(byRel) == 0 {
+				return
+			}
+			if atom.Arity == 0 && atom.MatchTag {
+				if len(byRel[canonFactKey{Rel: atom.Rel, Arity: 0, Tag: atom.Tag}]) == 0 {
+					return
+				}
+			}
+		case AtomTerm:
+			if len(e.activeTermByOp[atom.Op]) == 0 {
+				return
+			}
+		}
+	}
 
 	// Reuse per-Engine matchScratch (zero heap allocs per rule firing on incremental & full builds).
 	ms := &e.matchScratch
@@ -3841,7 +3857,7 @@ func (e *Engine) matchDFS(rIdx int, used uint64, ms *matchState) {
 				})
 			}
 		} else {
-			for t := range e.activeAttrTerms[attrValKey{key: atom.AttrKey, val: atom.AttrVal}] {
+			for t := range e.activeAttrTerms[packAttrValKey(atom.AttrKey, atom.AttrVal)] {
 				if !e.IsActiveTerm(t) {
 					continue
 				}
@@ -3862,8 +3878,8 @@ func (e *Engine) matchDFS(rIdx int, used uint64, ms *matchState) {
 			return
 		}
 		w0, w1 := ms.vars[v0], ms.vars[v1]
-		vals0 := e.activeAttrsByTK[termAttrKey{term: w0, key: atom.AttrKey}]
-		vals1 := e.activeAttrsByTK[termAttrKey{term: w1, key: atom.AttrKey}]
+		vals0 := e.activeAttrsByTK[packTermAttrKey(w0, atom.AttrKey)]
+		vals1 := e.activeAttrsByTK[packTermAttrKey(w1, atom.AttrKey)]
 		for a0 := range vals0 {
 			for a1 := range vals1 {
 				if a0 != a1 {
@@ -3891,7 +3907,7 @@ func (e *Engine) matchDFS(rIdx int, used uint64, ms *matchState) {
 		var c0Buf, c1Buf [8]attrCand
 		c0, c1 := c0Buf[:0], c1Buf[:0]
 		e.forest.forEachClassMember(cid0, func(m RawID) {
-			for v := range e.activeAttrsByTK[termAttrKey{term: m, key: atom.AttrKey}] {
+			for v := range e.activeAttrsByTK[packTermAttrKey(m, atom.AttrKey)] {
 				c0 = append(c0, attrCand{m: m, val: v})
 			}
 		})
@@ -3899,7 +3915,7 @@ func (e *Engine) matchDFS(rIdx int, used uint64, ms *matchState) {
 			return
 		}
 		e.forest.forEachClassMember(cid1, func(m RawID) {
-			for v := range e.activeAttrsByTK[termAttrKey{term: m, key: atom.AttrKey}] {
+			for v := range e.activeAttrsByTK[packTermAttrKey(m, atom.AttrKey)] {
 				c1 = append(c1, attrCand{m: m, val: v})
 			}
 		})
@@ -4018,6 +4034,15 @@ func (e *Engine) matchRelAtom(rIdx int, nextUsed uint64, atom BodyAtom, ms *matc
 		ms.eqPairs = ms.eqPairs[:eqLen]
 	}
 
+	// Fast path: 0-arity gate fact with MatchTag -> single direct lookup (zero map iterator!).
+	if atom.Arity == 0 && atom.MatchTag {
+		ck := canonFactKey{Rel: atom.Rel, Arity: 0, Tag: atom.Tag}
+		if bucket := byRel[ck]; len(bucket) > 0 {
+			visitCanonBucket(ck, bucket)
+		}
+		return
+	}
+
 	// Fast path: when all columns are bound and Tag is fixed, do a single byRel[ck] lookup
 	// without querying quotByCol for every column!
 	if atom.Arity > 0 && atom.MatchTag {
@@ -4055,7 +4080,7 @@ func (e *Engine) matchRelAtom(rIdx int, nextUsed uint64, atom BodyAtom, ms *matc
 			if cid == InvalidClass {
 				return
 			}
-			m := e.quotByCol[relColKey{rel: atom.Rel, col: col, cid: cid}]
+			m := e.quotByCol[packRelColKey(atom.Rel, col, cid)]
 			if len(m) == 0 {
 				return
 			}
@@ -4106,7 +4131,7 @@ func (e *Engine) matchTermAtom(rIdx int, nextUsed uint64, atom BodyAtom, ms *mat
 		if cid == InvalidClass {
 			return
 		}
-		for t := range e.termsByOpClass[opClassKey{op: atom.Op, cid: cid}] {
+		for t := range e.termsByOpClass[packOpClassKey(atom.Op, cid)] {
 			tryTerm(t)
 		}
 		return
@@ -5066,16 +5091,17 @@ func (e *Engine) CheckInvariants() error {
 			return fmt.Errorf("active fact %+v missing from quotIndex", fk)
 		}
 		for col := uint8(0); col < ck.Arity; col++ {
-			rck := relColKey{rel: ck.Rel, col: col, cid: ck.Args[col]}
+			rck := packRelColKey(ck.Rel, col, ck.Args[col])
 			if _, inCol := e.quotByCol[rck][ck]; !inCol {
-				return fmt.Errorf("canonical fact %+v missing from quotByCol[%+v]", ck, rck)
+				return fmt.Errorf("canonical fact %+v missing from quotByCol[%x]", ck, rck)
 			}
 		}
 	}
 	for rck, cks := range e.quotByCol {
+		rel := RelID(rck >> 40)
 		for ck := range cks {
-			if len(e.quotIndex[rck.rel][ck]) == 0 {
-				return fmt.Errorf("stale canonical fact %+v in quotByCol[%+v]", ck, rck)
+			if len(e.quotIndex[rel][ck]) == 0 {
+				return fmt.Errorf("stale canonical fact %+v in quotByCol[%x]", ck, rck)
 			}
 		}
 	}

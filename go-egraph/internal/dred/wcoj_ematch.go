@@ -4,12 +4,6 @@ package dred
 import "math/bits"
 
 // Strictly pointer-free (noscan) value types for the Columnar WCOJ (Leapfrog / Bitset) E-Matcher.
-type opArgClassKey struct {
-	op     OpID
-	argIdx uint8
-	cid    ClassID
-}
-
 type opArgNode struct {
 	term RawID
 	next uint32 // 0 = end of chain
@@ -31,8 +25,8 @@ type bitSpan struct {
 
 type opArgCache struct {
 	epoch uint64
-	heads map[opArgClassKey]uint64 // packed: (uint64(head) << 32) | uint64(count)
-	nodes []opArgNode              // index 0 reserved as nil sentinel; 100% noscan
+	heads [MaxTermArity]map[ClassID]uint64 // packed: (uint64(head) << 32) | uint64(count); mapaccess1_fast32
+	nodes []opArgNode                      // index 0 reserved as nil sentinel; 100% noscan
 }
 
 type relSliceCache struct {
@@ -43,21 +37,53 @@ type relSliceCache struct {
 	bitsPool   []uint64
 }
 
+const wcojOpFastSlots = 64
+
 // wcojCache maintains lazy, coherence-stamped columnar inverted indexes and ClassID bitsets
 // for Worst-Case Optimal Join (WCOJ) multi-atom relational/e-graph matching.
 type wcojCache struct {
 	globalEpoch uint64
 	relVer      map[RelID]uint64
+	opFast      [wcojOpFastSlots]*opArgCache
 	opCaches    map[OpID]*opArgCache
 	relCaches   map[RelID]*relSliceCache
+}
+
+func (w *wcojCache) getOpCache(op OpID) *opArgCache {
+	if op < wcojOpFastSlots {
+		return w.opFast[op]
+	}
+	return w.opCaches[op]
+}
+
+func (w *wcojCache) setOpCache(op OpID, oc *opArgCache) {
+	if op < wcojOpFastSlots {
+		w.opFast[op] = oc
+		return
+	}
+	if w.opCaches == nil {
+		w.opCaches = make(map[OpID]*opArgCache, 16)
+	}
+	w.opCaches[op] = oc
 }
 
 func (w *wcojCache) reset() {
 	w.globalEpoch++
 	clear(w.relVer)
+	for _, oc := range w.opFast {
+		if oc != nil {
+			oc.epoch = 0
+			for i := range oc.heads {
+				clear(oc.heads[i])
+			}
+			oc.nodes = oc.nodes[:0]
+		}
+	}
 	for _, oc := range w.opCaches {
 		oc.epoch = 0
-		clear(oc.heads)
+		for i := range oc.heads {
+			clear(oc.heads[i])
+		}
 		oc.nodes = oc.nodes[:0]
 	}
 	for _, rc := range w.relCaches {
@@ -73,7 +99,7 @@ func (w *wcojCache) bumpGlobal() {
 }
 
 func (w *wcojCache) invalidateOp(op OpID) {
-	if oc := w.opCaches[op]; oc != nil {
+	if oc := w.getOpCache(op); oc != nil {
 		oc.epoch = 0
 	}
 }
@@ -96,7 +122,7 @@ func (e *Engine) wcojOnAddTerm(t RawID) {
 	if tk.Arity == 0 {
 		return
 	}
-	oc := e.wcoj.opCaches[tk.Op]
+	oc := e.wcoj.getOpCache(tk.Op)
 	curEpoch := e.wcoj.globalEpoch + 1
 	if oc == nil || oc.epoch != curEpoch {
 		return
@@ -106,13 +132,17 @@ func (e *Engine) wcojOnAddTerm(t RawID) {
 		if c == InvalidClass {
 			continue
 		}
-		k := opArgClassKey{op: tk.Op, argIdx: i, cid: c}
-		hv := oc.heads[k]
+		hm := oc.heads[i]
+		if hm == nil {
+			hm = make(map[ClassID]uint64, 16)
+			oc.heads[i] = hm
+		}
+		hv := hm[c]
 		oldHead := uint32(hv >> 32)
 		cnt := uint32(hv) + 1
 		idx := uint32(len(oc.nodes))
 		oc.nodes = append(oc.nodes, opArgNode{term: t, next: oldHead})
-		oc.heads[k] = (uint64(idx) << 32) | uint64(cnt)
+		hm[c] = (uint64(idx) << 32) | uint64(cnt)
 	}
 }
 
@@ -124,30 +154,34 @@ func (e *Engine) wcojOpArgHeadCount(op OpID, argIdx uint8, cid ClassID) (*opArgC
 		return nil, 0, 0
 	}
 	curEpoch := e.wcoj.globalEpoch + 1
-	oc := e.wcoj.opCaches[op]
+	oc := e.wcoj.getOpCache(op)
 	if oc == nil {
-		if e.wcoj.opCaches == nil {
-			e.wcoj.opCaches = make(map[OpID]*opArgCache, 16)
-		}
 		oc = &opArgCache{
-			heads: make(map[opArgClassKey]uint64, len(terms)*2),
 			nodes: make([]opArgNode, 1, len(terms)*2+1),
 		}
-		e.wcoj.opCaches[op] = oc
+		e.wcoj.setOpCache(op, oc)
 	}
 	if oc.epoch != curEpoch {
 		e.rebuildOpArgCache(op, curEpoch, oc, terms)
 	}
-	hv := oc.heads[opArgClassKey{op: op, argIdx: argIdx, cid: cid}]
+	hm := oc.heads[argIdx]
+	if hm == nil {
+		return oc, 0, 0
+	}
+	hv := hm[cid]
 	return oc, uint32(hv >> 32), uint32(hv)
 }
 
 func (e *Engine) rebuildOpArgCache(op OpID, curEpoch uint64, oc *opArgCache, terms map[RawID]struct{}) {
 	oc.epoch = curEpoch
-	if len(oc.heads) > 4096 && len(oc.heads) > len(terms)*4 {
-		oc.heads = make(map[opArgClassKey]uint64, len(terms)*2)
-	} else {
-		clear(oc.heads)
+	for i := range oc.heads {
+		if oc.heads[i] != nil {
+			if len(oc.heads[i]) > 2048 && len(oc.heads[i]) > len(terms)*2 {
+				oc.heads[i] = make(map[ClassID]uint64, len(terms))
+			} else {
+				clear(oc.heads[i])
+			}
+		}
 	}
 	oc.nodes = oc.nodes[:0]
 	oc.nodes = append(oc.nodes, opArgNode{}) // index 0 = nil sentinel
@@ -161,13 +195,17 @@ func (e *Engine) rebuildOpArgCache(op OpID, curEpoch uint64, oc *opArgCache, ter
 			if c == InvalidClass {
 				continue
 			}
-			k := opArgClassKey{op: op, argIdx: i, cid: c}
-			hv := oc.heads[k]
+			hm := oc.heads[i]
+			if hm == nil {
+				hm = make(map[ClassID]uint64, len(terms))
+				oc.heads[i] = hm
+			}
+			hv := hm[c]
 			oldHead := uint32(hv >> 32)
 			cnt := uint32(hv) + 1
 			idx := uint32(len(oc.nodes))
 			oc.nodes = append(oc.nodes, opArgNode{term: t, next: oldHead})
-			oc.heads[k] = (uint64(idx) << 32) | uint64(cnt)
+			hm[c] = (uint64(idx) << 32) | uint64(cnt)
 		}
 	}
 }
@@ -240,7 +278,7 @@ func (e *Engine) wcojRelSliceBits(atom BodyAtom, targetCol uint8, fixedArgs [Max
 		if col == targetCol {
 			continue
 		}
-		m := e.quotByCol[relColKey{rel: atom.Rel, col: col, cid: fixedArgs[col]}]
+		m := e.quotByCol[packRelColKey(atom.Rel, col, fixedArgs[col])]
 		if len(m) == 0 {
 			rc.spans[key] = bitSpan{}
 			return nil
@@ -313,6 +351,11 @@ func (e *Engine) wcojRelSliceBits(atom BodyAtom, targetCol uint8, fixedArgs [Max
 // pickBestFactWitness selects the minimum-rank concrete witness FactKey from a canonical bucket,
 // matching the exact tie-breaking semantics of matchRelAtom.
 func (e *Engine) pickBestFactWitness(atom BodyAtom, ms *matchState, bucket map[FactKey]struct{}) (FactKey, bool) {
+	if len(bucket) == 1 {
+		for fk := range bucket {
+			return fk, true
+		}
+	}
 	var bestFK FactKey
 	bestR := infRank
 	found := false
@@ -573,6 +616,16 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 		if len(byRel) == 0 {
 			return 0, false
 		}
+		// Fast path: 0-arity gate fact -> check immediately (score 1) with zero map iteration!
+		if atom.Arity == 0 {
+			if atom.MatchTag {
+				if len(byRel[canonFactKey{Rel: atom.Rel, Arity: 0, Tag: atom.Tag}]) == 0 {
+					return 0, false
+				}
+				return 1, true
+			}
+			return 5 + len(byRel), true
+		}
 		// Fast path: all columns bound + MatchTag -> single byRel[ck] lookup instead of Arity+1 lookups.
 		if atom.Arity > 0 && atom.MatchTag {
 			allBound := true
@@ -607,7 +660,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 				if cid == InvalidClass {
 					return 0, false
 				}
-				n := len(e.quotByCol[relColKey{rel: atom.Rel, col: col, cid: cid}])
+				n := len(e.quotByCol[packRelColKey(atom.Rel, col, cid)])
 				if n == 0 {
 					return 0, false
 				}
@@ -633,7 +686,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 			if cid == InvalidClass {
 				return 0, false
 			}
-			n := len(e.termsByOpClass[opClassKey{op: atom.Op, cid: cid}])
+			n := len(e.termsByOpClass[packOpClassKey(atom.Op, cid)])
 			if n == 0 {
 				return 0, false
 			}

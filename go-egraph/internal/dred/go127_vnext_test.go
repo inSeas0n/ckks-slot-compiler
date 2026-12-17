@@ -32,7 +32,6 @@ func TestGo127VNextNoscanStructs(t *testing.T) {
 		reflect.TypeFor[ComponentHeader](),
 		reflect.TypeFor[sigBucket](),
 		reflect.TypeFor[dllNode](),
-		reflect.TypeFor[opArgClassKey](),
 		reflect.TypeFor[opArgNode](),
 		reflect.TypeFor[derivRec](),
 		reflect.TypeFor[termUseNode](),
