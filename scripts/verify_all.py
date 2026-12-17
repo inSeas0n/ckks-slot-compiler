@@ -85,6 +85,30 @@ def audit_lean_proofs() -> tuple[bool, list[str]]:
     if len(neg_files) < 7:
         return False, [f"Expected >= 7 negative Lean controls, found {len(neg_files)}"]
 
+    use_lake = (lean_dir / "lakefile.toml").exists()
+    lean_env = _cpu_only_env()
+    lean_env["ELAN_NO_UPDATE"] = "1"
+    if use_lake:
+        t_lake = time.perf_counter()
+        proc_lake = subprocess.run(
+            ["lake", "build"],
+            cwd=str(lean_dir),
+            check=False,
+            capture_output=True,
+            text=True,
+            env=lean_env,
+        )
+        dt_lake = time.perf_counter() - t_lake
+        if proc_lake.returncode != 0:
+            ok = False
+            combined_lake = (proc_lake.stdout or "") + "\n" + (proc_lake.stderr or "")
+            messages.append(
+                f"FAIL lake build rc={proc_lake.returncode} ({dt_lake:.2f}s): "
+                f"{combined_lake.strip()[:240]}"
+            )
+            return ok, messages
+        messages.append(f"PASS lake build ({dt_lake:.2f}s)")
+
     for pf in pos_files:
         src = pf.read_text(encoding="utf-8")
         cleaned = _strip_lean_comments(src)
@@ -99,12 +123,18 @@ def audit_lean_proofs() -> tuple[bool, list[str]]:
             messages.append(f"FAIL {pf.name}: forbidden import '{m_imp.group(1)}'")
             continue
         t0 = time.perf_counter()
+        cmd = (
+            ["lake", "env", "lean", "-D", "warningAsError=true", "-D", "warn.sorry=true", pf.name]
+            if use_lake
+            else ["lean", "-D", "warningAsError=true", "-D", "warn.sorry=true", str(pf)]
+        )
         proc = subprocess.run(
-            ["lean", "-D", "warningAsError=true", "-D", "warn.sorry=true", str(pf)],
+            cmd,
+            cwd=str(lean_dir) if use_lake else None,
             check=False,
             capture_output=True,
             text=True,
-            env=_cpu_only_env(),
+            env=lean_env,
         )
         dt = time.perf_counter() - t0
         combined = (proc.stdout or "") + "\n" + (proc.stderr or "")

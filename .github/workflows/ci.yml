@@ -45,6 +45,13 @@ jobs:
             lean -D warningAsError=true -D warn.sorry=true "$f"
           done
 
+      - name: Verify Palomar Challenge.lean Gate
+        env:
+          ELAN_NO_UPDATE: "1"
+        run: |
+          cd lean
+          lake env lean -D warningAsError=true -D warn.sorry=true Challenge.lean
+
       - name: Verify Zero-Dep Go DRed-CC v2 E-Graph
         run: |
           cd go-egraph

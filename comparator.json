@@ -1,0 +1,67 @@
+{
+  "schema_version": "palomar-comparator-v1",
+  "challenge_module": "Challenge",
+  "solution_module": "SlotGraph",
+  "theorem_names": [
+    "SlotGraph.CyclotomicPhase.galois_comm",
+    "SlotGraph.CyclotomicPhase.rot_mulM_phase_law",
+    "SlotGraph.CyclotomicPhase.conj_mulM_phase_law",
+    "SlotGraph.CyclotomicPhase.mulM4_eq_neg",
+    "SlotGraph.CyclotomicPhase.ZM4.conj_add_dual_const",
+    "SlotGraph.CyclotomicPhase.ZM4.dsq_exact",
+    "SlotGraph.CyclotomicPhase.ZM4.crossProdA_exact",
+    "SlotGraph.CyclotomicPhase.ZM4.crossProdB_exact",
+    "SlotGraph.CyclotomicPhase.ZM4.crossProd_formA_eq_formB",
+    "SlotGraph.BSGSFusion.complex_fusion_real_input_exact",
+    "SlotGraph.BSGSFusion.complex_fusion_fails_on_complex_input_witness",
+    "SlotGraph.BSGSFusion.diag_method_eq_matvec",
+    "SlotGraph.BSGSFusion.bsgs2d_eq_matvec",
+    "SlotGraph.BSGSFusion.bsgs2d_complex_fusion_exact",
+    "SlotGraph.BSGSFusion.thbsgs3d_eq_matvec",
+    "SlotGraph.BSGSFusion.thbsgs3d_complex_fusion_exact",
+    "SlotGraph.BSGSFusion.thbsgs3d_key_savings_n64",
+    "SlotGraph.ExtractorSoundness.complex_fusion_requires_real_only",
+    "SlotGraph.ExtractorSoundness.complex_fusion_rejects_complex_input",
+    "SlotGraph.ExtractorSoundness.rewrite_equiv_sound",
+    "SlotGraph.ExtractorSoundness.topo_valid_implies_acyclic",
+    "SlotGraph.ExtractorSoundness.no_boot_chain_level_bound",
+    "SlotGraph.ExtractorSoundness.depth_exceeds_level_requires_bootstrap",
+    "SlotGraph.ExtractorSoundness.scale_aligned_zero_drift",
+    "SlotGraph.CertVerify.SwiGLUFusion.paired_matvec_eq_thbsgs3d_complex",
+    "SlotGraph.CertVerify.CrossProdHoist.crossprod_formA_eq_formB_cert",
+    "SlotGraph.CertVerify.DualConstConj.conj_dual_const_hoist_cert",
+    "SlotGraph.CertVerify.PostRetractPhase.odd_rot_phaseM_post_retract_cert"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound"
+  ],
+  "enable_nanoda": true,
+  "lake_dir": "lean",
+  "lean_toolchain": "leanprover/lean4:v4.37.0",
+  "challenge_file": "lean/Challenge.lean",
+  "comparator_hash": "22acf1d8643cc55d231b43c9fc0897e02de5c1626a095d401ec09e839c9429e9",
+  "file_sha256": {
+    "lean/Challenge.lean": "5a57da6e91dae28606438b8e1b1ea8cfbd4b40089739721580768eba71d189b7",
+    "lean/SlotGraph.lean": "fed5c9a02929d35dd2e4d985287559f7bd647abeea2744186b641bdb79a7c9d0",
+    "lean/lean-toolchain": "32041a819f6cae66777e74d0192fe085aca70cf6933c88130ce8a5a15166341e",
+    "lean/lakefile.toml": "0c021c5b60bd34387cfafc17188c61929efba0c08a858eb4dead842465732d2f",
+    "lean/lake-manifest.json": "04e10c2194ab9c255f61be90194d62cc885121f0564cb84157d94a197cf01bb3"
+  },
+  "paranoid_kernel_receipt": {
+    "lean_check_level": "KERNEL_PARANOID",
+    "kernels_passed": [
+      "con-leche",
+      "con-ron",
+      "lean-kernel-challenge",
+      "leanchecker-paranoid",
+      "nanoda_bin"
+    ],
+    "kernels_skipped": [
+      "lean4lean:incompatible_olean_header_v4.37.0"
+    ],
+    "paranoid_theorems_checked": 28,
+    "note": "100% Pure-Init Lean 4.37.0 (0 Mathlib, 0 Classical.choice, 0 sorryAx, 0 native_decide; 10 zero-axiom, 14 propext-only, 4 <= {propext, Quot.sound}); full NDJSON export of all 28 Challenge.lean theorems replays cleanly across leanchecker-paranoid, nanoda_bin, con-leche, and con-ron.",
+    "verify_command": "agy-verify publish-audit --repo ckks-slot-compiler --paranoid --palomar-ready --pretty"
+  }
+}

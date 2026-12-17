@@ -1,0 +1,301 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/v0.4.schema.json
+version: "v0.4"
+
+project:
+  name: "SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS"
+  description: >-
+    Pure Init-only Lean 4 (v4.37.0, 0 Mathlib, 0 Classical.choice) formalization proving all four
+    core theorem families of SlotGraph (T1-T4; 28 curated headline theorems in lean/Challenge.lean,
+    51 public and 67 total positive theorems across 4 untouched proof modules plus SlotGraph.lean
+    umbrella and Challenge.lean): cyclotomic ring R_N = Z[X]/(X^(4Q) + 1) Galois commutativity,
+    zero-level phase monomial M = X^(N/4) rotation/conjugation/quartic laws, exact Z[M]/(M^4 + 1)
+    dual-lane constant conjugation, 1-HMult Dual-Lane Squaring (DSq), and CrossProd Form A == Form B
+    identities (T1); universal non-symmetric real-only complex-plaintext linear fusion (W1 + i*W2)
+    with complex-input corruption witness, Halevi-Shoup diagonal method, exact 2D BSGS and 3D
+    Triple-Hoisted BSGS (arXiv:2605.17222) compositions, and n=64 Galois key savings (T2);
+    fail-closed REAL_ONLY packing typing (H3), full typed CKKS e-graph rewrite equivalence
+    soundness, ILP topological DAG acyclicity, bootstrap-free multiplicative level monotonicity,
+    bootstrap necessity, and additive scale alignment (T3); and 4 standalone Go DRed-CC v2
+    auto-emitted circuit equivalence certificates (T4). Restated and axiom-pinned in
+    lean/Challenge.lean (28 audited theorems, strictly <= {propext, Quot.sound} with 10 zero-axiom,
+    14 propext-only, and 4 in {propext, Quot.sound}; 0 Classical.choice, 0 sorryAx, 0 native_decide),
+    independently replayed end-to-end across 5 kernels (Lean 4.37.0, leanchecker-paranoid,
+    nanoda_bin, con-leche, con-ron) and paired with 7 failing negative controls (lean/neg/).
+  authors:
+    - "Jordan D. Endres"
+  responsible_maintainers:
+    - "Jordan D. Endres"
+  license: "MIT AND CC0-1.0"
+
+classification:
+  arxiv:
+    - "cs.CR"
+    - "cs.PL"
+    - "cs.LO"
+    - "cs.AR"
+  msc2020:
+    - "94A60"
+    - "68N20"
+    - "68V15"
+    - "90C10"
+
+sources:
+  - title: "SlotGraph: Proof-Carrying Cross-Layer CKKS Complex-Slot and Matrix Packing Compilation via DRed-CC v2 E-Graphs, Exact ILP/CP-SAT, and Bare-Metal AVX-512IFMA RNS-CKKS"
+    authors:
+      - "Jordan D. Endres"
+    id: "https://doi.org/10.5281/zenodo.25316901"
+    type: "article"
+    location: "Section 2 (Pillar I: Theorems T1-T4 and Table 1 Complete Lean 4.37.0 Positive Tower & Negative Control Ledger)"
+    relationship: "formalizes"
+    license: "CC-BY-4.0"
+    author_endorsement: "participated"
+    note: "Concept DOI: https://doi.org/10.5281/zenodo.25276495; v1.0.0 archival monograph DOI: https://doi.org/10.5281/zenodo.25276496; manuscript source at paper/slotgraph_frontier.tex."
+
+related_formalizations:
+  - id: "https://github.com/pmhayden/passive-quantum-memory"
+    relationship: "other"
+    note: >-
+      Structural alignment with Patrick Hayden's Palomar minimal-import Challenge.lean,
+      formalization.yaml (v0.4), and comparator.json verification convention (arXiv:2611.21749);
+      mathematically independent CKKS homomorphic-encryption compiler formalization using
+      Pure-Init Lean 4.37.0 with zero Mathlib and zero Classical.choice.
+
+automation:
+  methods:
+    - method: "agent"
+      models:
+        - "Gemini 4 Neon xHigh"
+      framework: "Antigravity"
+      tool_setup: "Pure-Init Lean 4.37.0 Lake build, #guard_msgs exact axiom pinning, 7/7 negative controls, and agy-verify 5-kernel replay"
+      cost:
+        hardware: "CPU-only Lean 4.37.0 verification (0 B GPU)"
+  notes: >-
+    Research direction, proof architecture, and verification gates were directed and reviewed by
+    Jordan D. Endres with AI assistance from Gemini 4 Neon xHigh; all Lean 4.37.0 theorems,
+    negative controls, and independent external kernel replays (leanchecker-paranoid, nanoda_bin,
+    con-leche, con-ron) were independently machine-checked. Independent research by Jordan D.
+    Endres; not affiliated with, endorsed by, sponsored by, or officially connected to Google LLC,
+    Google DeepMind, Alphabet Inc., or Springer Nature / Nature Portfolio.
+
+status:
+  scope: >-
+    Covers 6 positive Pure-Init Lean 4.37.0 files in lean/ (4 untouched core proof modules:
+    CyclotomicPhase.lean, BSGSFusion.lean, ExtractorSoundness.lean, CertVerify.lean; plus
+    SlotGraph.lean umbrella and Challenge.lean; 51 public and 67 total positive theorems, 0 sorry,
+    0 Mathlib, 0 Classical.choice) and 7 failing negative controls (lean/neg/). The minimal-import
+    lean/Challenge.lean audits 28 curated headline theorems across T1-T4 (10 zero-axiom, 14
+    propext-only, 4 in {propext, Quot.sound}; 0 Classical.choice, 0 sorryAx, 0 native_decide).
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+    - "propext"
+    - "Quot.sound"
+  lean_toolchain: "leanprover/lean4:v4.37.0"
+  challenge_file: "lean/Challenge.lean"
+  verification_command: "cd lean && lake build && lake env lean -D warningAsError=true -D warn.sorry=true Challenge.lean && agy-verify publish-audit --repo ckks-slot-compiler --paranoid --palomar-ready --pretty"
+  main_results:
+    - declaration: "SlotGraph.CyclotomicPhase.galois_comm"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.rot_mulM_phase_law"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.conj_mulM_phase_law"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.mulM4_eq_neg"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.ZM4.conj_add_dual_const"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.ZM4.dsq_exact"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.ZM4.crossProdA_exact"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.ZM4.crossProdB_exact"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CyclotomicPhase.ZM4.crossProd_formA_eq_formB"
+      file: "lean/CyclotomicPhase.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.complex_fusion_real_input_exact"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.complex_fusion_fails_on_complex_input_witness"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.diag_method_eq_matvec"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.bsgs2d_eq_matvec"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+        - "Quot.sound"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.bsgs2d_complex_fusion_exact"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+        - "Quot.sound"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.thbsgs3d_eq_matvec"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+        - "Quot.sound"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.thbsgs3d_complex_fusion_exact"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+        - "Quot.sound"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.BSGSFusion.thbsgs3d_key_savings_n64"
+      file: "lean/BSGSFusion.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.ExtractorSoundness.complex_fusion_requires_real_only"
+      file: "lean/ExtractorSoundness.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.ExtractorSoundness.complex_fusion_rejects_complex_input"
+      file: "lean/ExtractorSoundness.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.ExtractorSoundness.rewrite_equiv_sound"
+      file: "lean/ExtractorSoundness.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.ExtractorSoundness.topo_valid_implies_acyclic"
+      file: "lean/ExtractorSoundness.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.ExtractorSoundness.no_boot_chain_level_bound"
+      file: "lean/ExtractorSoundness.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.ExtractorSoundness.depth_exceeds_level_requires_bootstrap"
+      file: "lean/ExtractorSoundness.lean"
+      sorry_count: 0
+      axioms:
+        - "propext"
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.ExtractorSoundness.scale_aligned_zero_drift"
+      file: "lean/ExtractorSoundness.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CertVerify.SwiGLUFusion.paired_matvec_eq_thbsgs3d_complex"
+      file: "lean/CertVerify.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CertVerify.CrossProdHoist.crossprod_formA_eq_formB_cert"
+      file: "lean/CertVerify.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CertVerify.DualConstConj.conj_dual_const_hoist_cert"
+      file: "lean/CertVerify.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+    - declaration: "SlotGraph.CertVerify.PostRetractPhase.odd_rot_phaseM_post_retract_cert"
+      file: "lean/CertVerify.lean"
+      sorry_count: 0
+      axioms: []
+      comparator_config: "comparator.json"
+
+fidelity:
+  divergences: >-
+    All 28 audited headline theorems in lean/Challenge.lean are 100% Pure-Init Lean 4.37.0
+    (0 Mathlib, 0 Std, 0 Classical.choice, 0 sorryAx, 0 native_decide, 0 grind), with 10
+    zero-axiom theorems, 14 propext-only theorems, and 4 theorems depending only on
+    {propext, Quot.sound} in the untouched published proof modules. Runtime global ILP extraction
+    parity (SciPy HiGHS == OR-Tools CP-SAT, 0.0 gap) and QF_LIA schedule checks live in
+    src/slotgraph/verify_z3.py, Go DRed-CC v2 e-graph saturation/retraction tests live in
+    go-egraph/, while C++20 50-bit AVX-512IFMA real RLWE execution, CPU-compiled sm_89 NVRTC
+    kernels, and empirical A/B/B/A benchmarks in benchmarks/out/ are separately SHA-256 pinned
+    and not claimed as Lean theorems.
+
+review:
+  status: "author-verified"
+  notes: >-
+    Verified end-to-end via Pure-Init Lean 4.37.0 Lake build (25 jobs, 0 sorry), strict
+    lean/Challenge.lean #guard_msgs exact axiom pinning (28/28 theorems <= {propext, Quot.sound},
+    0 Classical.choice), isolated temp-file T2-HN1 custom-axiom pollution rejection check,
+    7/7 failing negative controls (lean/neg/), targeted pytest suite (tests/test_lean_proofs.py),
+    read-only master verifier (scripts/verify_all.py, 0 B GPU), and agy-verify publish-audit
+    --paranoid --palomar-ready --check-ux --check-git-hygiene passing all 5 kernels
+    (lean-kernel-challenge, leanchecker-paranoid, nanoda_bin, con-leche, con-ron).
+
+alignment:
+  namespace: "SlotGraph"
+  statements:
+    - source: "Paper Theorem T1 (Cyclotomic Ring Galois-Phase & Dual-Lane Algebra)"
+      lean: "SlotGraph.CyclotomicPhase.{galois_comm,rot_mulM_phase_law,conj_mulM_phase_law,mulM4_eq_neg,ZM4.conj_add_dual_const,ZM4.dsq_exact,ZM4.crossProdA_exact,ZM4.crossProdB_exact,ZM4.crossProd_formA_eq_formB}"
+      file: "lean/CyclotomicPhase.lean"
+      status: "Proved"
+    - source: "Paper Theorem T2 (Non-Symmetric Complex-Fused 2D & 3D Triple-Hoisted BSGS)"
+      lean: "SlotGraph.BSGSFusion.{complex_fusion_real_input_exact,complex_fusion_fails_on_complex_input_witness,diag_method_eq_matvec,bsgs2d_eq_matvec,bsgs2d_complex_fusion_exact,thbsgs3d_eq_matvec,thbsgs3d_complex_fusion_exact,thbsgs3d_key_savings_n64}"
+      file: "lean/BSGSFusion.lean"
+      status: "Proved"
+    - source: "Paper Theorem T3 (Typed Packing Lattice, Rewrite Soundness & ILP Schedule Acyclicity/Levels)"
+      lean: "SlotGraph.ExtractorSoundness.{complex_fusion_requires_real_only,complex_fusion_rejects_complex_input,rewrite_equiv_sound,topo_valid_implies_acyclic,no_boot_chain_level_bound,depth_exceeds_level_requires_bootstrap,scale_aligned_zero_drift}"
+      file: "lean/ExtractorSoundness.lean"
+      status: "Proved"
+    - source: "Paper Theorem T4 (Auto-Emitted Go DRed-CC v2 Circuit Equivalence Certificates)"
+      lean: "SlotGraph.CertVerify.{SwiGLUFusion.paired_matvec_eq_thbsgs3d_complex,CrossProdHoist.crossprod_formA_eq_formB_cert,DualConstConj.conj_dual_const_hoist_cert,PostRetractPhase.odd_rot_phaseM_post_retract_cert}"
+      file: "lean/CertVerify.lean"
+      status: "Proved"
