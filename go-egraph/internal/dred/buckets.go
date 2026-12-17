@@ -32,20 +32,31 @@ type pendingSplice struct {
 	v   RawID
 }
 
+// parentNode is a strictly pointer-free (noscan) intrusive singly-linked list node
+// storing one active parent term for a child RawID in bucketStore.parentPool.
+type parentNode struct {
+	parent RawID
+	next   uint32 // 1-based next index in parentPool (0 = end)
+}
+
 // bucketStore manages canonical signature buckets, per-child parent indices, and DLL congruence chains.
-// All sigBucket structs live in a flat noscan uint32 arena so map[sigKey]uint32 has zero heap-pointer values.
+// All sigBucket and parentNode structs live in flat noscan uint32 arenas so bucketStore has zero
+// per-child slice allocations and zero heap-pointer map values.
 type bucketStore struct {
 	buckets     map[sigKey]uint32 // 1-based index into bucketArena (0 = absent)
 	bucketArena []sigBucket       // index 0 reserved as nil sentinel
 	bucketFree  []uint32          // reusable 1-based indices
 	nodes       []dllNode         // indexed by RawID
-	parentTerms [][]RawID         // indexed by child RawID -> deduplicated list of active parent RawIDs
+	parentHead  []uint32          // indexed by child RawID (1-based head into parentPool)
+	parentPool  []parentNode      // index 0 reserved as nil sentinel
+	parentFree  uint32            // 1-based free-list head (threaded via next)
 }
 
 func newBucketStore() *bucketStore {
 	return &bucketStore{
 		buckets:     make(map[sigKey]uint32),
 		bucketArena: make([]sigBucket, 1, 64),
+		parentPool:  make([]parentNode, 1, 64),
 	}
 }
 
@@ -75,19 +86,18 @@ func (bs *bucketStore) reset(numTerms int) {
 			nextEdge: InvalidEdge,
 		}
 	}
-	if cap(bs.parentTerms) >= numTerms {
-		oldLen := len(bs.parentTerms)
-		bs.parentTerms = bs.parentTerms[:numTerms]
-		for i := range bs.parentTerms {
-			if i < oldLen && len(bs.parentTerms[i]) > 0 {
-				bs.parentTerms[i] = bs.parentTerms[i][:0]
-			} else if i >= oldLen {
-				bs.parentTerms[i] = nil
-			}
-		}
+	if cap(bs.parentHead) >= numTerms {
+		bs.parentHead = bs.parentHead[:numTerms]
+		clear(bs.parentHead)
 	} else {
-		bs.parentTerms = make([][]RawID, numTerms)
+		bs.parentHead = make([]uint32, numTerms)
 	}
+	if len(bs.parentPool) == 0 {
+		bs.parentPool = make([]parentNode, 1, 64)
+	} else {
+		bs.parentPool = bs.parentPool[:1]
+	}
+	bs.parentFree = 0
 }
 
 func (bs *bucketStore) lookupHead(sig sigKey) (RawID, bool) {
@@ -114,8 +124,8 @@ func (bs *bucketStore) ensureTerm(id RawID) {
 				nextEdge: InvalidEdge,
 			}
 		}
-		bs.parentTerms = bs.parentTerms[:need]
-		clear(bs.parentTerms[oldLen:need])
+		bs.parentHead = bs.parentHead[:need]
+		clear(bs.parentHead[oldLen:need])
 		return
 	}
 	newCap := cap(bs.nodes) * 2
@@ -137,9 +147,9 @@ func (bs *bucketStore) ensureTerm(id RawID) {
 	}
 	bs.nodes = grownNodes
 
-	grownParents := make([][]RawID, need, newCap)
-	copy(grownParents, bs.parentTerms)
-	bs.parentTerms = grownParents
+	grownParents := make([]uint32, need, newCap)
+	copy(grownParents, bs.parentHead)
+	bs.parentHead = grownParents
 }
 
 // registerParents registers parent term p on each unique child in tk.Children[0..Arity-1].
@@ -159,7 +169,19 @@ func (bs *bucketStore) registerParents(p RawID, tk TermKey) {
 		if dup {
 			continue
 		}
-		bs.parentTerms[c] = append(bs.parentTerms[c], p)
+		var idx uint32
+		if bs.parentFree != 0 {
+			idx = bs.parentFree
+			bs.parentFree = bs.parentPool[idx].next
+			bs.parentPool[idx] = parentNode{parent: p, next: bs.parentHead[c]}
+		} else {
+			if len(bs.parentPool) == 0 {
+				bs.parentPool = append(bs.parentPool, parentNode{})
+			}
+			idx = uint32(len(bs.parentPool))
+			bs.parentPool = append(bs.parentPool, parentNode{parent: p, next: bs.parentHead[c]})
+		}
+		bs.parentHead[c] = idx
 	}
 }
 
@@ -167,7 +189,7 @@ func (bs *bucketStore) registerParents(p RawID, tk TermKey) {
 func (bs *bucketStore) unregisterParents(p RawID, tk TermKey) {
 	for i := uint8(0); i < tk.Arity; i++ {
 		c := tk.Children[i]
-		if int(c) >= len(bs.parentTerms) {
+		if int(c) >= len(bs.parentHead) {
 			continue
 		}
 		dup := false
@@ -180,21 +202,27 @@ func (bs *bucketStore) unregisterParents(p RawID, tk TermKey) {
 		if dup {
 			continue
 		}
-		list := bs.parentTerms[c]
-		for k := len(list) - 1; k >= 0; k-- {
-			if list[k] == p {
-				last := len(list) - 1
-				list[k] = list[last]
-				list = list[:last]
+		prev := uint32(0)
+		for idx := bs.parentHead[c]; idx != 0; {
+			next := bs.parentPool[idx].next
+			if bs.parentPool[idx].parent == p {
+				if prev == 0 {
+					bs.parentHead[c] = next
+				} else {
+					bs.parentPool[prev].next = next
+				}
+				bs.parentPool[idx] = parentNode{next: bs.parentFree}
+				bs.parentFree = idx
 				break
 			}
+			prev = idx
+			idx = next
 		}
-		bs.parentTerms[c] = list
 	}
 }
 
 func (bs *bucketStore) hasParents(c RawID) bool {
-	return int(c) < len(bs.parentTerms) && len(bs.parentTerms[c]) > 0
+	return int(c) < len(bs.parentHead) && bs.parentHead[c] != 0
 }
 
 // insert appends term u to sigBuckets[sig]. Returns the previous tail (or InvalidRaw if singleton).

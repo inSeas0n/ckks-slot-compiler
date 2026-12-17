@@ -11,32 +11,17 @@ type adjEntry struct {
 }
 
 type edgeRec struct {
-	u, v       RawID
-	rank       uint32
-	kind       edgeKind
-	alive      bool
-	inTree     bool
-	suspended  bool
-	derivID    DerivID
-	epoch      uint64
-	ruleName   string
-	axiomID    string
-	op         OpID
-	childCount uint8
-	children   [MaxTermArity]UnionPair
-
-	lctEdge uint32
-	heUV    uint32
-	heVU    uint32
-}
-
-type edgeProvInit struct {
-	epoch      uint64
-	ruleName   string
-	axiomID    string
-	op         OpID
-	childCount uint8
-	children   [MaxTermArity]UnionPair
+	epoch     uint64
+	u, v      RawID
+	rank      uint32
+	derivID   DerivID
+	lctEdge   uint32
+	heUV      uint32
+	heVU      uint32
+	kind      edgeKind
+	alive     bool
+	inTree    bool
+	suspended bool
 }
 
 type vData struct {
@@ -99,6 +84,8 @@ type connForest struct {
 	tierS        map[ClassID]*tierSComp
 	tierL        map[ClassID]uint32
 	tierSPool    []*tierSComp
+	tierSSlab    []tierSComp
+	adjSlab      []adjEntry
 	mergeScratch []RawID
 	bfsStamp     uint32
 	bfsSide      []uint32 // reusable stamp arrays for zero-alloc Tier-S BFS / dual-BFS
@@ -231,7 +218,12 @@ func (f *connForest) allocTierSComp(cid ClassID, first RawID) *tierSComp {
 		sc.subLat = [MaxLattices]uint64{}
 		sc.derivedDeg = 0
 	} else {
-		sc = &tierSComp{id: cid}
+		if len(f.tierSSlab) == 0 {
+			f.tierSSlab = make([]tierSComp, 64)
+		}
+		sc = &f.tierSSlab[0]
+		f.tierSSlab = f.tierSSlab[1:]
+		sc.id = cid
 	}
 	sc.inlineMem[0] = first
 	sc.members = sc.inlineMem[:1]
@@ -244,18 +236,18 @@ func (f *connForest) allocTierSCompSlice(cid ClassID, members []RawID, subLat [M
 		sc = f.tierSPool[n-1]
 		f.tierSPool[n-1] = nil
 		f.tierSPool = f.tierSPool[:n-1]
-		sc.id = cid
-		sc.members = members
-		sc.subLat = subLat
-		sc.derivedDeg = derivedDeg
-		return sc
+	} else {
+		if len(f.tierSSlab) == 0 {
+			f.tierSSlab = make([]tierSComp, 64)
+		}
+		sc = &f.tierSSlab[0]
+		f.tierSSlab = f.tierSSlab[1:]
 	}
-	return &tierSComp{
-		id:         cid,
-		members:    members,
-		subLat:     subLat,
-		derivedDeg: derivedDeg,
-	}
+	sc.id = cid
+	sc.members = members
+	sc.subLat = subLat
+	sc.derivedDeg = derivedDeg
+	return sc
 }
 
 func (f *connForest) freeTierSComp(sc *tierSComp) {
@@ -572,6 +564,35 @@ func (f *connForest) classLattices(c ClassID) [MaxLattices]uint64 {
 	return [MaxLattices]uint64{}
 }
 
+func (f *connForest) classLatAndRep(c ClassID, lat LatID) (uint64, RawID, bool) {
+	if sc, ok := f.tierS[c]; ok {
+		if len(sc.members) == 0 {
+			return 0, InvalidRaw, false
+		}
+		return sc.subLat[lat], sc.members[0], true
+	}
+	if hIdx, ok := f.tierL[c]; ok {
+		root := f.hdrArena[hIdx].ettRoot
+		if root == nilETT || f.ettArena[root].subSize == 0 {
+			return 0, InvalidRaw, false
+		}
+		val := f.ettArena[root].subLat[lat]
+		cur := root
+		for cur != nilETT {
+			n := &f.ettArena[cur]
+			if n.left != nilETT && f.ettArena[n.left].subSize > 0 {
+				cur = n.left
+				continue
+			}
+			if (n.flags & ettFlagVertex) != 0 {
+				return val, n.raw, true
+			}
+			cur = n.right
+		}
+	}
+	return 0, InvalidRaw, false
+}
+
 func (f *connForest) classDerivedEdgeCount(c ClassID) uint32 {
 	if sc, ok := f.tierS[c]; ok {
 		return sc.derivedDeg / 2
@@ -668,21 +689,16 @@ func (f *connForest) syncNonTreeFlag(v RawID) {
 	}
 }
 
-func (f *connForest) allocEdge(u, v RawID, rank uint32, kind edgeKind, derivID DerivID, prov edgeProvInit) EdgeID {
+func (f *connForest) allocEdge(u, v RawID, rank uint32, kind edgeKind, derivID DerivID, epoch uint64) EdgeID {
 	eid := EdgeID(len(f.edges))
 	f.edges = append(f.edges, edgeRec{
-		u:          u,
-		v:          v,
-		rank:       rank,
-		kind:       kind,
-		alive:      true,
-		derivID:    derivID,
-		epoch:      prov.epoch,
-		ruleName:   prov.ruleName,
-		axiomID:    prov.axiomID,
-		op:         prov.op,
-		childCount: prov.childCount,
-		children:   prov.children,
+		epoch:   epoch,
+		u:       u,
+		v:       v,
+		rank:    rank,
+		derivID: derivID,
+		kind:    kind,
+		alive:   true,
 	})
 	return eid
 }
@@ -695,53 +711,14 @@ func (f *connForest) isEdgeAlive(eid EdgeID) bool {
 	return er.alive && !er.suspended
 }
 
-func (f *connForest) edgeProvenance(eid EdgeID) (EdgeProvenance, bool) {
-	if int(eid) >= len(f.edges) {
-		return EdgeProvenance{}, false
-	}
-	er := &f.edges[eid]
-	if !er.alive || er.suspended {
-		return EdgeProvenance{}, false
-	}
-	kindStr := "base"
-	switch er.kind {
-	case edgeCong:
-		kindStr = "congruence"
-	case edgeRule:
-		kindStr = "rule"
-	}
-	var ch []UnionPair
-	if er.childCount > 0 {
-		ch = make([]UnionPair, er.childCount)
-		copy(ch, er.children[:er.childCount])
-	}
-	axID := er.axiomID
-	if axID == "" {
-		switch er.kind {
-		case edgeBase:
-			axID = formatBaseAxiomID(er.u, er.v)
-		case edgeCong:
-			axID = formatCongAxiomID(er.u, er.v)
-		case edgeRule:
-			axID = formatRuleAxiomID(er.ruleName, er.derivID)
+func (f *connForest) appendAdj(list []adjEntry, e adjEntry) []adjEntry {
+	if cap(list) == 0 {
+		if len(f.adjSlab) < 4 {
+			f.adjSlab = make([]adjEntry, 256)
 		}
+		list = f.adjSlab[:0:4]
+		f.adjSlab = f.adjSlab[4:]
 	}
-	return EdgeProvenance{
-		EdgeID:             eid,
-		Kind:               kindStr,
-		RuleName:           er.ruleName,
-		Epoch:              er.epoch,
-		Rank:               er.rank,
-		AxiomID:            axID,
-		EndpointA:          er.u,
-		EndpointB:          er.v,
-		Op:                 er.op,
-		Arity:              er.childCount,
-		CongruenceChildren: ch,
-	}, true
-}
-
-func appendAdj(list []adjEntry, e adjEntry) []adjEntry {
 	return append(list, e)
 }
 
@@ -1012,8 +989,8 @@ func (f *connForest) demoteTierLToTierS(hdrIdx uint32) *tierSComp {
 func (f *connForest) attachTreeEdge(eid EdgeID) {
 	er := &f.edges[eid]
 	isBase := er.kind == edgeBase
-	f.verts[er.u].treeAdj = appendAdj(f.verts[er.u].treeAdj, adjEntry{eid: eid, to: er.v, rank: er.rank, isBase: isBase})
-	f.verts[er.v].treeAdj = appendAdj(f.verts[er.v].treeAdj, adjEntry{eid: eid, to: er.u, rank: er.rank, isBase: isBase})
+	f.verts[er.u].treeAdj = f.appendAdj(f.verts[er.u].treeAdj, adjEntry{eid: eid, to: er.v, rank: er.rank, isBase: isBase})
+	f.verts[er.v].treeAdj = f.appendAdj(f.verts[er.v].treeAdj, adjEntry{eid: eid, to: er.u, rank: er.rank, isBase: isBase})
 	er.inTree = true
 	er.suspended = false
 }
@@ -1021,8 +998,8 @@ func (f *connForest) attachTreeEdge(eid EdgeID) {
 func (f *connForest) attachNonTreeEdge(eid EdgeID) {
 	er := &f.edges[eid]
 	isBase := er.kind == edgeBase
-	f.verts[er.u].nonTreeAdj = appendAdj(f.verts[er.u].nonTreeAdj, adjEntry{eid: eid, to: er.v, rank: er.rank, isBase: isBase})
-	f.verts[er.v].nonTreeAdj = appendAdj(f.verts[er.v].nonTreeAdj, adjEntry{eid: eid, to: er.u, rank: er.rank, isBase: isBase})
+	f.verts[er.u].nonTreeAdj = f.appendAdj(f.verts[er.u].nonTreeAdj, adjEntry{eid: eid, to: er.v, rank: er.rank, isBase: isBase})
+	f.verts[er.v].nonTreeAdj = f.appendAdj(f.verts[er.v].nonTreeAdj, adjEntry{eid: eid, to: er.u, rank: er.rank, isBase: isBase})
 	er.inTree = false
 	er.suspended = false
 	f.syncNonTreeFlag(er.u)

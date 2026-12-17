@@ -62,33 +62,16 @@ func (e *Engine) allocBaseEdge(a, b RawID) EdgeID {
 	if ep == 0 {
 		ep = e.epoch
 	}
-	return e.forest.allocEdge(p.A, p.B, 0, edgeBase, InvalidDeriv, edgeProvInit{
-		epoch:    ep,
-		ruleName: "base",
-	})
+	return e.forest.allocEdge(p.A, p.B, 0, edgeBase, InvalidDeriv, ep)
 }
 
 func (e *Engine) allocCongEdge(u, v RawID, rank uint32) EdgeID {
-	tkU := e.terms[u]
-	tkV := e.terms[v]
-	prov := edgeProvInit{
-		epoch:      e.epoch,
-		ruleName:   "congruence",
-		op:         tkU.Op,
-		childCount: tkU.Arity,
-	}
-	for i := uint8(0); i < tkU.Arity && i < tkV.Arity && i < MaxTermArity; i++ {
-		prov.children[i] = UnionPair{A: tkU.Children[i], B: tkV.Children[i]}
-	}
-	return e.forest.allocEdge(u, v, rank, edgeCong, InvalidDeriv, prov)
+	return e.forest.allocEdge(u, v, rank, edgeCong, InvalidDeriv, e.epoch)
 }
 
-func (e *Engine) allocRuleEdge(u, v RawID, rank uint32, did DerivID, ruleName string) EdgeID {
+func (e *Engine) allocRuleEdge(u, v RawID, rank uint32, did DerivID, _ string) EdgeID {
 	p := canonicalUnionPair(u, v)
-	return e.forest.allocEdge(p.A, p.B, rank, edgeRule, did, edgeProvInit{
-		epoch:    e.epoch,
-		ruleName: ruleName,
-	})
+	return e.forest.allocEdge(p.A, p.B, rank, edgeRule, did, e.epoch)
 }
 
 // ExplainDAG extracts a minimal, deduplicated, topologically ordered, cycle-free ProofDAG
@@ -295,10 +278,7 @@ func (b *proofDAGBuilder) buildEdgeStep(eid EdgeID, er *edgeRec, from, to RawID,
 		if b.e.baseUnionCount[p] <= 0 {
 			return -1, fmt.Errorf("%w: retracted base edge %d (%d, %d) leaked into MSF", ErrInvalidProof, eid, er.u, er.v)
 		}
-		axID := er.axiomID
-		if axID == "" {
-			axID = formatBaseAxiomID(er.u, er.v)
-		}
+		axID := formatBaseAxiomID(er.u, er.v)
 		b.usedAxioms[axID] = AxiomRef{
 			AxiomID:   axID,
 			Kind:      "base",
@@ -341,10 +321,7 @@ func (b *proofDAGBuilder) buildEdgeStep(eid EdgeID, er *edgeRec, from, to RawID,
 			}
 			childNodes[i] = cid
 		}
-		axID := er.axiomID
-		if axID == "" {
-			axID = formatCongAxiomID(er.u, er.v)
-		}
+		axID := formatCongAxiomID(er.u, er.v)
 		id := b.addNode(ProofNode{
 			Kind:               ProofCong,
 			Left:               from,
@@ -373,14 +350,11 @@ func (b *proofDAGBuilder) buildEdgeStep(eid EdgeID, er *edgeRec, from, to RawID,
 		if !d.alive {
 			return -1, fmt.Errorf("%w: retracted rule derivation %d on edge %d", ErrInvalidProof, er.derivID, eid)
 		}
-		ruleName := er.ruleName
-		if ruleName == "" && d.ruleIdx >= 0 && d.ruleIdx < len(b.e.rules) {
+		var ruleName string
+		if int(d.ruleIdx) < len(b.e.rules) {
 			ruleName = b.e.rules[d.ruleIdx].Name
 		}
-		axID := er.axiomID
-		if axID == "" {
-			axID = formatRuleAxiomID(ruleName, er.derivID)
-		}
+		axID := formatRuleAxiomID(ruleName, er.derivID)
 		var childNodes []int
 		var premises []UnionPair
 		for _, ep := range b.e.derivEqPairs(d) {

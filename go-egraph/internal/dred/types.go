@@ -283,20 +283,78 @@ type Rule struct {
 	Actions []HeadAction
 }
 
-// sigKey is the canonical congruence signature (Op, Arity, canon(c_0), ..., canon(c_{k-1})).
-type sigKey struct {
-	Op    OpID
-	Arity uint8
-	Args  [MaxTermArity]ClassID
+// appTermKey is the strictly pointer-free, zero-padding intern key for InternApp terms.
+type appTermKey struct {
+	OpArity  uint32 // (uint32(Op) << 8) | uint32(Arity)
+	Children [MaxTermArity]RawID
 }
 
-// canonFactKey is the canonical quotient key of a FactKey under current e-classes.
-type canonFactKey struct {
-	Rel   RelID
-	Arity uint8
-	Args  [MaxTermArity]ClassID
-	Tag   uint32
+// constTermKey is the intern key for Arity==0 content-anchored constants/entities.
+type constTermKey struct {
+	Op  OpID
+	Key string
 }
+
+// packedFactKey is the zero-padding internal map key equivalent of FactKey.
+type packedFactKey struct {
+	RelArity uint32 // (uint32(Rel) << 8) | uint32(Arity)
+	Tag      uint32
+	Args     [MaxTermArity]RawID
+}
+
+func packOpArity(op OpID, arity uint8) uint32 {
+	return (uint32(op) << 8) | uint32(arity)
+}
+
+func packRelArity(rel RelID, arity uint8) uint32 {
+	return (uint32(rel) << 8) | uint32(arity)
+}
+
+func packFactKey(fk FactKey) packedFactKey {
+	return packedFactKey{
+		RelArity: packRelArity(fk.Rel, fk.Arity),
+		Tag:      fk.Tag,
+		Args:     fk.Args,
+	}
+}
+
+func (pk packedFactKey) unpack() FactKey {
+	return FactKey{
+		Rel:   RelID(pk.RelArity >> 8),
+		Arity: uint8(pk.RelArity),
+		Args:  pk.Args,
+		Tag:   pk.Tag,
+	}
+}
+
+// sigKey is the canonical congruence signature (Op, Arity, canon(c_0), ..., canon(c_{k-1})).
+// Packed with zero padding so Go hashes and compares it as a single contiguous 20-byte block.
+type sigKey struct {
+	OpArity uint32 // (uint32(Op) << 8) | uint32(Arity)
+	Args    [MaxTermArity]ClassID
+}
+
+func makeSigKey(op OpID, arity uint8) sigKey {
+	return sigKey{OpArity: packOpArity(op, arity)}
+}
+
+func (sk sigKey) op() OpID     { return OpID(sk.OpArity >> 8) }
+func (sk sigKey) arity() uint8 { return uint8(sk.OpArity) }
+
+// canonFactKey is the canonical quotient key of a FactKey under current e-classes.
+// Packed with zero padding so Go hashes and compares it as a single contiguous 24-byte block.
+type canonFactKey struct {
+	RelArity uint32 // (uint32(Rel) << 8) | uint32(Arity)
+	Tag      uint32
+	Args     [MaxTermArity]ClassID
+}
+
+func makeCanonFactKey(rel RelID, arity uint8, tag uint32) canonFactKey {
+	return canonFactKey{RelArity: packRelArity(rel, arity), Tag: tag}
+}
+
+func (ck canonFactKey) rel() RelID   { return RelID(ck.RelArity >> 8) }
+func (ck canonFactKey) arity() uint8 { return uint8(ck.RelArity) }
 
 // edgeKind distinguishes base EDB, congruence chain, and rule-derived union edges.
 type edgeKind uint8

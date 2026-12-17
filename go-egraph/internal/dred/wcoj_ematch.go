@@ -272,27 +272,28 @@ func (e *Engine) wcojRelSliceBits(atom BodyAtom, targetCol uint8, fixedArgs [Max
 	}
 
 	// Pick narrowest fixed column in quotByCol to materialize the bitset once per stamp.
-	var cands map[canonFactKey]struct{}
-	bestLen := 1 << 30
+	var cands colListHead
+	bestLen := uint32(1 << 30)
 	for col := uint8(0); col < atom.Arity; col++ {
 		if col == targetCol {
 			continue
 		}
-		m := e.quotByCol[packRelColKey(atom.Rel, col, fixedArgs[col])]
-		if len(m) == 0 {
+		cl := e.quotByCol[packRelColKey(atom.Rel, col, fixedArgs[col])]
+		if cl.count == 0 {
 			rc.spans[key] = bitSpan{}
 			return nil
 		}
-		if len(m) < bestLen {
-			bestLen = len(m)
-			cands = m
+		if cl.count < bestLen {
+			bestLen = cl.count
+			cands = cl
 		}
 	}
 
 	var maxCID ClassID
 	found := false
-	for ck := range cands {
-		if ck.Arity != atom.Arity || (atom.MatchTag && ck.Tag != atom.Tag) {
+	for idx := cands.head; idx != 0; idx = e.quotColPool[idx].next {
+		ck := e.quotColPool[idx].ck
+		if ck.arity() != atom.Arity || (atom.MatchTag && ck.Tag != atom.Tag) {
 			continue
 		}
 		ok := true
@@ -328,8 +329,9 @@ func (e *Engine) wcojRelSliceBits(atom BodyAtom, targetCol uint8, fixedArgs [Max
 		clear(rc.bitsPool[off:need])
 	}
 	bitsSlice := rc.bitsPool[off : off+nWords]
-	for ck := range cands {
-		if ck.Arity != atom.Arity || (atom.MatchTag && ck.Tag != atom.Tag) {
+	for idx := cands.head; idx != 0; idx = e.quotColPool[idx].next {
+		ck := e.quotColPool[idx].ck
+		if ck.arity() != atom.Arity || (atom.MatchTag && ck.Tag != atom.Tag) {
 			continue
 		}
 		ok := true
@@ -350,17 +352,19 @@ func (e *Engine) wcojRelSliceBits(atom BodyAtom, targetCol uint8, fixedArgs [Max
 
 // pickBestFactWitness selects the minimum-rank concrete witness FactKey from a canonical bucket,
 // matching the exact tie-breaking semantics of matchRelAtom.
-func (e *Engine) pickBestFactWitness(atom BodyAtom, ms *matchState, bucket map[FactKey]struct{}) (FactKey, bool) {
-	if len(bucket) == 1 {
-		for fk := range bucket {
-			return fk, true
-		}
+func (e *Engine) pickBestFactWitness(atom BodyAtom, ms *matchState, bucket quotBucket) (FactKey, bool) {
+	if bucket.count == 0 {
+		return FactKey{}, false
+	}
+	if bucket.count == 1 {
+		return e.quotFactPool[bucket.head].fk, true
 	}
 	var bestFK FactKey
 	bestR := infRank
 	found := false
-	for fk := range bucket {
-		fr := e.factRank[fk]
+	for idx := bucket.head; idx != 0; idx = e.quotFactPool[idx].next {
+		fk := e.quotFactPool[idx].fk
+		fr := e.factRank[packFactKey(fk)]
 		if !found || fr < bestR {
 			bestR = fr
 			bestFK = fk
@@ -557,15 +561,11 @@ func (e *Engine) tryWCOJJoinVar(rIdx int, used uint64, ms *matchState) bool {
 			for j := range atoms {
 				ja := atoms[j]
 				atom := r.Body[ja.atomIdx]
-				ck := canonFactKey{
-					Rel:   atom.Rel,
-					Arity: atom.Arity,
-					Args:  ja.fixedArgs,
-					Tag:   ja.tag,
-				}
+				ck := makeCanonFactKey(atom.Rel, atom.Arity, ja.tag)
+				ck.Args = ja.fixedArgs
 				ck.Args[ja.targetCol] = cid
 				bucket := e.quotIndex[atom.Rel][ck]
-				if len(bucket) == 0 {
+				if bucket.count == 0 {
 					allOK = false
 					break
 				}
@@ -619,7 +619,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 		// Fast path: 0-arity gate fact -> check immediately (score 1) with zero map iteration!
 		if atom.Arity == 0 {
 			if atom.MatchTag {
-				if len(byRel[canonFactKey{Rel: atom.Rel, Arity: 0, Tag: atom.Tag}]) == 0 {
+				if byRel[makeCanonFactKey(atom.Rel, 0, atom.Tag)].count == 0 {
 					return 0, false
 				}
 				return 1, true
@@ -636,7 +636,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 				}
 			}
 			if allBound {
-				ck := canonFactKey{Rel: atom.Rel, Arity: atom.Arity, Tag: atom.Tag}
+				ck := makeCanonFactKey(atom.Rel, atom.Arity, atom.Tag)
 				for col := uint8(0); col < atom.Arity; col++ {
 					cid := e.forest.find(ms.vars[atom.Vars[col]])
 					if cid == InvalidClass {
@@ -644,7 +644,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 					}
 					ck.Args[col] = cid
 				}
-				if len(byRel[ck]) == 0 {
+				if byRel[ck].count == 0 {
 					return 0, false
 				}
 				return 5, true
@@ -660,7 +660,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 				if cid == InvalidClass {
 					return 0, false
 				}
-				n := len(e.quotByCol[packRelColKey(atom.Rel, col, cid)])
+				n := int(e.quotByCol[packRelColKey(atom.Rel, col, cid)].count)
 				if n == 0 {
 					return 0, false
 				}
@@ -686,7 +686,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 			if cid == InvalidClass {
 				return 0, false
 			}
-			n := len(e.termsByOpClass[packOpClassKey(atom.Op, cid)])
+			n := int(e.termsByOpClass[packOpClassKey(atom.Op, cid)].count)
 			if n == 0 {
 				return 0, false
 			}
@@ -694,7 +694,7 @@ func (e *Engine) wcojAtomScore(atom BodyAtom, ms *matchState) (int, bool) {
 		}
 		if atom.Arity > 0 {
 			allChBound := true
-			sk := sigKey{Op: atom.Op, Arity: atom.Arity}
+			sk := makeSigKey(atom.Op, atom.Arity)
 			minChildLen := 1 << 30
 			hasChildBound := false
 			for i := uint8(0); i < atom.Arity; i++ {
