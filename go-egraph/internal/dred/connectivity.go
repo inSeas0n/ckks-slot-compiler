@@ -715,13 +715,24 @@ func (f *connForest) edgeProvenance(eid EdgeID) (EdgeProvenance, bool) {
 		ch = make([]UnionPair, er.childCount)
 		copy(ch, er.children[:er.childCount])
 	}
+	axID := er.axiomID
+	if axID == "" {
+		switch er.kind {
+		case edgeBase:
+			axID = formatBaseAxiomID(er.u, er.v)
+		case edgeCong:
+			axID = formatCongAxiomID(er.u, er.v)
+		case edgeRule:
+			axID = formatRuleAxiomID(er.ruleName, er.derivID)
+		}
+	}
 	return EdgeProvenance{
 		EdgeID:             eid,
 		Kind:               kindStr,
 		RuleName:           er.ruleName,
 		Epoch:              er.epoch,
 		Rank:               er.rank,
-		AxiomID:            er.axiomID,
+		AxiomID:            axID,
 		EndpointA:          er.u,
 		EndpointB:          er.v,
 		Op:                 er.op,

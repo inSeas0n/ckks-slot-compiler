@@ -65,7 +65,6 @@ func (e *Engine) allocBaseEdge(a, b RawID) EdgeID {
 	return e.forest.allocEdge(p.A, p.B, 0, edgeBase, InvalidDeriv, edgeProvInit{
 		epoch:    ep,
 		ruleName: "base",
-		axiomID:  formatBaseAxiomID(p.A, p.B),
 	})
 }
 
@@ -75,7 +74,6 @@ func (e *Engine) allocCongEdge(u, v RawID, rank uint32) EdgeID {
 	prov := edgeProvInit{
 		epoch:      e.epoch,
 		ruleName:   "congruence",
-		axiomID:    formatCongAxiomID(u, v),
 		op:         tkU.Op,
 		childCount: tkU.Arity,
 	}
@@ -90,7 +88,6 @@ func (e *Engine) allocRuleEdge(u, v RawID, rank uint32, did DerivID, ruleName st
 	return e.forest.allocEdge(p.A, p.B, rank, edgeRule, did, edgeProvInit{
 		epoch:    e.epoch,
 		ruleName: ruleName,
-		axiomID:  formatRuleAxiomID(ruleName, did),
 	})
 }
 
@@ -386,7 +383,7 @@ func (b *proofDAGBuilder) buildEdgeStep(eid EdgeID, er *edgeRec, from, to RawID,
 		}
 		var childNodes []int
 		var premises []UnionPair
-		for _, ep := range d.eqPairs {
+		for _, ep := range b.e.derivEqPairs(d) {
 			if ep.A == ep.B {
 				continue
 			}
