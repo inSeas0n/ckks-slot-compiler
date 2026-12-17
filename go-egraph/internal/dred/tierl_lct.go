@@ -3,243 +3,250 @@ package dred
 
 import "fmt"
 
-// lctNode is a Sleator-Tarjan Link-Cut Tree node representing either a vertex (isEdge=false)
-// or an explicit MSF tree edge (isEdge=true, carrying weight=rank and eid).
-// Explicit edge nodes avoid vertex-weight inversion bugs and provide exact O(log |C|)
-// PathMaxEdge(u, v) for MSF bottleneck rank queries and cycle-max evictions.
-type lctNode struct {
-	left, right, parent *lctNode
-	rev                 bool
+const (
+	nilLCT uint32 = 0
+	nilETT uint32 = 0
+	nilHdr uint32 = 0
+)
 
-	isEdge  bool
+const (
+	lctFlagRev    uint8 = 1 << 0
+	lctFlagIsEdge uint8 = 1 << 1
+)
+
+// lctNode is a strictly pointer-free (noscan) Sleator-Tarjan Link-Cut Tree node stored in a flat
+// uint32 arena (index 0 = nil sentinel). Eliminating Go pointers removes GC scanning and all GC
+// write barriers from lctRotate, lctSplay, and lctAccess.
+type lctNode struct {
+	epoch   uint64
+	left    uint32
+	right   uint32
+	parent  uint32
 	raw     RawID
 	eid     EdgeID
 	rank    uint32
-	epoch   uint64
 	maxRank uint32
 	maxEdge EdgeID
+	flags   uint8
+	_       [3]byte
 }
 
-func newLCTVertex(v RawID) *lctNode {
-	return &lctNode{
-		isEdge:  false,
-		raw:     v,
-		eid:     InvalidEdge,
-		maxEdge: InvalidEdge,
-	}
+func lctIsRoot(nodes []lctNode, x uint32) bool {
+	p := nodes[x].parent
+	return p == nilLCT || (nodes[p].left != x && nodes[p].right != x)
 }
 
-func newLCTEdge(eid EdgeID, rank uint32, epoch uint64) *lctNode {
-	return &lctNode{
-		isEdge:  true,
-		raw:     InvalidRaw,
-		eid:     eid,
-		rank:    rank,
-		epoch:   epoch,
-		maxRank: rank,
-		maxEdge: eid,
-	}
-}
-
-func (x *lctNode) isRoot() bool {
-	return x.parent == nil || (x.parent.left != x && x.parent.right != x)
-}
-
-func (x *lctNode) push() {
-	if !x.rev {
+func lctPush(nodes []lctNode, x uint32) {
+	nx := &nodes[x]
+	if (nx.flags & lctFlagRev) == 0 {
 		return
 	}
-	x.left, x.right = x.right, x.left
-	if x.left != nil {
-		x.left.rev = !x.left.rev
+	l, r := nx.left, nx.right
+	nx.left, nx.right = r, l
+	if r != nilLCT {
+		nodes[r].flags ^= lctFlagRev
 	}
-	if x.right != nil {
-		x.right.rev = !x.right.rev
+	if l != nilLCT {
+		nodes[l].flags ^= lctFlagRev
 	}
-	x.rev = false
+	nx.flags &^= lctFlagRev
 }
 
-func (x *lctNode) pull() {
-	if x.isEdge {
-		x.maxRank = x.rank
-		x.maxEdge = x.eid
+func lctPull(nodes []lctNode, x uint32) {
+	nx := &nodes[x]
+	if (nx.flags & lctFlagIsEdge) != 0 {
+		nx.maxRank = nx.rank
+		nx.maxEdge = nx.eid
 	} else {
-		x.maxRank = 0
-		x.maxEdge = InvalidEdge
+		nx.maxRank = 0
+		nx.maxEdge = InvalidEdge
 	}
-	if x.left != nil && x.left.maxEdge != InvalidEdge {
-		if x.maxEdge == InvalidEdge || x.left.maxRank > x.maxRank ||
-			(x.left.maxRank == x.maxRank && x.left.maxEdge > x.maxEdge) {
-			x.maxRank = x.left.maxRank
-			x.maxEdge = x.left.maxEdge
+	if l := nx.left; l != nilLCT {
+		nl := &nodes[l]
+		if nl.maxEdge != InvalidEdge {
+			if nx.maxEdge == InvalidEdge || nl.maxRank > nx.maxRank ||
+				(nl.maxRank == nx.maxRank && nl.maxEdge > nx.maxEdge) {
+				nx.maxRank = nl.maxRank
+				nx.maxEdge = nl.maxEdge
+			}
 		}
 	}
-	if x.right != nil && x.right.maxEdge != InvalidEdge {
-		if x.maxEdge == InvalidEdge || x.right.maxRank > x.maxRank ||
-			(x.right.maxRank == x.maxRank && x.right.maxEdge > x.maxEdge) {
-			x.maxRank = x.right.maxRank
-			x.maxEdge = x.right.maxEdge
+	if r := nx.right; r != nilLCT {
+		nr := &nodes[r]
+		if nr.maxEdge != InvalidEdge {
+			if nx.maxEdge == InvalidEdge || nr.maxRank > nx.maxRank ||
+				(nr.maxRank == nx.maxRank && nr.maxEdge > nx.maxEdge) {
+				nx.maxRank = nr.maxRank
+				nx.maxEdge = nr.maxEdge
+			}
 		}
 	}
 }
 
-func lctRotate(x *lctNode) {
-	p := x.parent
-	g := p.parent
-	pWasRoot := p.isRoot()
-	if p.left == x {
-		p.left = x.right
-		if x.right != nil {
-			x.right.parent = p
+func lctRotate(nodes []lctNode, x uint32) {
+	p := nodes[x].parent
+	g := nodes[p].parent
+	pWasRoot := lctIsRoot(nodes, p)
+	if nodes[p].left == x {
+		xr := nodes[x].right
+		nodes[p].left = xr
+		if xr != nilLCT {
+			nodes[xr].parent = p
 		}
-		x.right = p
+		nodes[x].right = p
 	} else {
-		p.right = x.left
-		if x.left != nil {
-			x.left.parent = p
+		xl := nodes[x].left
+		nodes[p].right = xl
+		if xl != nilLCT {
+			nodes[xl].parent = p
 		}
-		x.left = p
+		nodes[x].left = p
 	}
-	p.parent = x
-	x.parent = g
+	nodes[p].parent = x
+	nodes[x].parent = g
 	if !pWasRoot {
-		if g.left == p {
-			g.left = x
+		if nodes[g].left == p {
+			nodes[g].left = x
 		} else {
-			g.right = x
+			nodes[g].right = x
 		}
 	}
-	p.pull()
-	x.pull()
+	lctPull(nodes, p)
+	lctPull(nodes, x)
 }
 
-func lctSplay(x *lctNode) {
-	var stack [64]*lctNode
+func lctSplay(nodes []lctNode, x uint32) {
+	var stack [64]uint32
 	anc := stack[:0]
 	cur := x
 	anc = append(anc, cur)
-	for !cur.isRoot() {
-		cur = cur.parent
+	for !lctIsRoot(nodes, cur) {
+		cur = nodes[cur].parent
 		anc = append(anc, cur)
 	}
 	for i := len(anc) - 1; i >= 0; i-- {
-		anc[i].push()
+		lctPush(nodes, anc[i])
 	}
-	for !x.isRoot() {
-		p := x.parent
-		if !p.isRoot() {
-			g := p.parent
-			if (g.left == p) == (p.left == x) {
-				lctRotate(p)
+	for !lctIsRoot(nodes, x) {
+		p := nodes[x].parent
+		if !lctIsRoot(nodes, p) {
+			g := nodes[p].parent
+			if (nodes[g].left == p) == (nodes[p].left == x) {
+				lctRotate(nodes, p)
 			} else {
-				lctRotate(x)
+				lctRotate(nodes, x)
 			}
 		}
-		lctRotate(x)
+		lctRotate(nodes, x)
 	}
 }
 
-func lctAccess(x *lctNode) {
-	var last *lctNode
-	for y := x; y != nil; y = y.parent {
-		lctSplay(y)
-		y.right = last
-		y.pull()
+func lctAccess(nodes []lctNode, x uint32) {
+	last := nilLCT
+	for y := x; y != nilLCT; y = nodes[y].parent {
+		lctSplay(nodes, y)
+		nodes[y].right = last
+		lctPull(nodes, y)
 		last = y
 	}
-	lctSplay(x)
+	lctSplay(nodes, x)
 }
 
-func lctMakeRoot(x *lctNode) {
-	lctAccess(x)
-	x.rev = !x.rev
-	x.push()
+func lctMakeRoot(nodes []lctNode, x uint32) {
+	lctAccess(nodes, x)
+	nodes[x].flags ^= lctFlagRev
+	lctPush(nodes, x)
 }
 
-func lctLinkDirect(a, b *lctNode) {
-	lctMakeRoot(a)
-	a.parent = b
+func lctLinkDirect(nodes []lctNode, a, b uint32) {
+	lctMakeRoot(nodes, a)
+	nodes[a].parent = b
 }
 
-func lctCutDirect(a, b *lctNode) {
-	lctMakeRoot(a)
-	lctAccess(b)
-	if b.left != a || a.right != nil {
+func lctCutDirect(nodes []lctNode, a, b uint32) {
+	lctMakeRoot(nodes, a)
+	lctAccess(nodes, b)
+	if nodes[b].left != a || nodes[a].right != nilLCT {
 		panic("egglog: lctCutDirect on non-adjacent nodes")
 	}
-	b.left = nil
-	a.parent = nil
-	b.pull()
+	nodes[b].left = nilLCT
+	nodes[a].parent = nilLCT
+	lctPull(nodes, b)
 }
 
-func lctLinkEdge(u, v, eNode *lctNode) {
-	lctLinkDirect(u, eNode)
-	lctLinkDirect(eNode, v)
+func lctLinkEdge(nodes []lctNode, u, v, eNode uint32) {
+	lctLinkDirect(nodes, u, eNode)
+	lctLinkDirect(nodes, eNode, v)
 }
 
-func lctCutEdge(u, v, eNode *lctNode) {
-	lctCutDirect(u, eNode)
-	lctCutDirect(eNode, v)
+func lctCutEdge(nodes []lctNode, u, v, eNode uint32) {
+	lctCutDirect(nodes, u, eNode)
+	lctCutDirect(nodes, eNode, v)
 }
 
 // lctPathMaxEdge returns (maxRank, maxEdgeID) on the unique tree path u..v.
 // Caller must ensure u and v are in the same LCT component and u != v.
-func lctPathMaxEdge(u, v *lctNode) (uint32, EdgeID) {
-	lctMakeRoot(u)
-	lctAccess(v)
-	return v.maxRank, v.maxEdge
+func lctPathMaxEdge(nodes []lctNode, u, v uint32) (uint32, EdgeID) {
+	lctMakeRoot(nodes, u)
+	lctAccess(nodes, v)
+	return nodes[v].maxRank, nodes[v].maxEdge
 }
 
 // lctPathEdges extracts all EdgeIDs along the unique tree path u..v in exact order from u to v.
-func lctPathEdges(u, v *lctNode) []EdgeID {
-	lctMakeRoot(u)
-	lctAccess(v)
+func lctPathEdges(nodes []lctNode, u, v uint32) []EdgeID {
+	lctMakeRoot(nodes, u)
+	lctAccess(nodes, v)
 	var out []EdgeID
-	var walk func(n *lctNode)
-	walk = func(n *lctNode) {
-		if n == nil {
+	var walk func(n uint32)
+	walk = func(n uint32) {
+		if n == nilLCT {
 			return
 		}
-		n.push()
-		walk(n.left)
-		if n.isEdge {
-			out = append(out, n.eid)
+		lctPush(nodes, n)
+		walk(nodes[n].left)
+		if (nodes[n].flags & lctFlagIsEdge) != 0 {
+			out = append(out, nodes[n].eid)
 		}
-		walk(n.right)
+		walk(nodes[n].right)
 	}
 	walk(v)
 	return out
 }
 
-// ComponentHeader is the stable mutable header owned by a Tier-L component's ETT root.
-// Storing classID here prevents treap rotations/rerootings from ever changing or losing classID.
+// ComponentHeader is a strictly pointer-free (noscan) stable header owned by a Tier-L component's
+// ETT root, stored in a flat uint32 arena (hdrArena).
 type ComponentHeader struct {
 	classID ClassID
-	ettRoot *ettNode
+	ettRoot uint32
 }
 
-// ettNode is a deterministic Treap node in a Tier-L component's Euler-Tour Tree.
-// It maintains O(1)-queryable subSize, non-invertible bitwise-OR subLat monoid folds,
-// subActiveUse / subNonTree sparse scan bits, and subDerivedDeg (exact derived edge count * 2).
+const (
+	ettFlagVertex      uint8 = 1 << 0
+	ettFlagSelfActive  uint8 = 1 << 1
+	ettFlagSubActive   uint8 = 1 << 2
+	ettFlagSelfNonTree uint8 = 1 << 3
+	ettFlagSubNonTree  uint8 = 1 << 4
+	ettSubPropagate          = ettFlagSubActive | ettFlagSubNonTree
+)
+
+// ettNode is a strictly pointer-free (noscan) deterministic Treap node in a Tier-L Euler-Tour Tree,
+// stored in a flat uint32 arena (index 0 = nil sentinel).
 type ettNode struct {
-	left, right, parent *ettNode
-	prio                uint64
-	header              *ComponentHeader // non-nil ONLY on the Treap root
-
-	nodeCount int
-	subSize   int
-	isVertex  bool
-	raw       RawID
-	eid       EdgeID
-
-	valLat        [MaxLattices]uint64
-	subLat        [MaxLattices]uint64
-	selfActiveUse bool
-	subActiveUse  bool
-	selfNonTree   bool
-	subNonTree    bool
-	selfDerivedD  uint32
-	subDerivedD   uint32
+	prio         uint64
+	valLat       [MaxLattices]uint64
+	subLat       [MaxLattices]uint64
+	left         uint32
+	right        uint32
+	parent       uint32
+	headerIdx    uint32 // 1-based index into hdrArena (0 = none; non-zero ONLY on Treap root)
+	nodeCount    int32
+	subSize      int32
+	raw          RawID
+	eid          EdgeID
+	selfDerivedD uint32
+	subDerivedD  uint32
+	flags        uint8
+	_            [3]byte
 }
 
 // splitmix64 provides fast, 100% deterministic priorities for balanced Treap ETTs.
@@ -250,270 +257,277 @@ func splitmix64(x uint64) uint64 {
 	return x ^ (x >> 31)
 }
 
-func (n *ettNode) pull() {
+func ettPull(nodes []ettNode, idx uint32) {
+	n := &nodes[idx]
 	n.nodeCount = 1
-	if n.isVertex {
+	f := n.flags &^ ettSubPropagate
+	if (f & ettFlagVertex) != 0 {
 		n.subSize = 1
 		n.subLat = n.valLat
-		n.subActiveUse = n.selfActiveUse
-		n.subNonTree = n.selfNonTree
+		if (f & ettFlagSelfActive) != 0 {
+			f |= ettFlagSubActive
+		}
+		if (f & ettFlagSelfNonTree) != 0 {
+			f |= ettFlagSubNonTree
+		}
 		n.subDerivedD = n.selfDerivedD
 	} else {
 		n.subSize = 0
 		n.subLat = [MaxLattices]uint64{}
-		n.subActiveUse = false
-		n.subNonTree = false
 		n.subDerivedD = 0
 	}
-	if l := n.left; l != nil {
-		l.parent = n
-		n.nodeCount += l.nodeCount
-		n.subSize += l.subSize
-		for i := 0; i < MaxLattices; i++ {
-			n.subLat[i] |= l.subLat[i]
-		}
-		if l.subActiveUse {
-			n.subActiveUse = true
-		}
-		if l.subNonTree {
-			n.subNonTree = true
-		}
-		n.subDerivedD += l.subDerivedD
+	if l := n.left; l != nilETT {
+		nl := &nodes[l]
+		nl.parent = idx
+		n.nodeCount += nl.nodeCount
+		n.subSize += nl.subSize
+		n.subLat[0] |= nl.subLat[0]
+		n.subLat[1] |= nl.subLat[1]
+		n.subLat[2] |= nl.subLat[2]
+		n.subLat[3] |= nl.subLat[3]
+		f |= nl.flags & ettSubPropagate
+		n.subDerivedD += nl.subDerivedD
 	}
-	if r := n.right; r != nil {
-		r.parent = n
-		n.nodeCount += r.nodeCount
-		n.subSize += r.subSize
-		for i := 0; i < MaxLattices; i++ {
-			n.subLat[i] |= r.subLat[i]
-		}
-		if r.subActiveUse {
-			n.subActiveUse = true
-		}
-		if r.subNonTree {
-			n.subNonTree = true
-		}
-		n.subDerivedD += r.subDerivedD
+	if r := n.right; r != nilETT {
+		nr := &nodes[r]
+		nr.parent = idx
+		n.nodeCount += nr.nodeCount
+		n.subSize += nr.subSize
+		n.subLat[0] |= nr.subLat[0]
+		n.subLat[1] |= nr.subLat[1]
+		n.subLat[2] |= nr.subLat[2]
+		n.subLat[3] |= nr.subLat[3]
+		f |= nr.flags & ettSubPropagate
+		n.subDerivedD += nr.subDerivedD
+	}
+	n.flags = f
+}
+
+func ettUpdateUp(nodes []ettNode, idx uint32) {
+	for cur := idx; cur != nilETT; cur = nodes[cur].parent {
+		ettPull(nodes, cur)
 	}
 }
 
-func ettUpdateUp(n *ettNode) {
-	for cur := n; cur != nil; cur = cur.parent {
-		cur.pull()
+func ettFindRoot(nodes []ettNode, idx uint32) uint32 {
+	for nodes[idx].parent != nilETT {
+		idx = nodes[idx].parent
 	}
+	return idx
 }
 
-func ettFindRoot(n *ettNode) *ettNode {
-	for n.parent != nil {
-		n = n.parent
+func ettRankOf(nodes []ettNode, idx uint32) int32 {
+	var pos int32
+	if l := nodes[idx].left; l != nilETT {
+		pos = nodes[l].nodeCount
 	}
-	return n
-}
-
-func ettRankOf(n *ettNode) int {
-	pos := 0
-	if n.left != nil {
-		pos = n.left.nodeCount
-	}
-	for cur := n; cur.parent != nil; cur = cur.parent {
-		if cur == cur.parent.right {
+	for cur := idx; nodes[cur].parent != nilETT; cur = nodes[cur].parent {
+		p := nodes[cur].parent
+		if cur == nodes[p].right {
 			pos++
-			if cur.parent.left != nil {
-				pos += cur.parent.left.nodeCount
+			if pl := nodes[p].left; pl != nilETT {
+				pos += nodes[pl].nodeCount
 			}
 		}
 	}
 	return pos
 }
 
-func treapMerge(a, b *ettNode) *ettNode {
-	if a == nil {
-		if b != nil {
-			b.parent = nil
+func treapMerge(nodes []ettNode, a, b uint32) uint32 {
+	if a == nilETT {
+		if b != nilETT {
+			nodes[b].parent = nilETT
 		}
 		return b
 	}
-	if b == nil {
-		a.parent = nil
+	if b == nilETT {
+		nodes[a].parent = nilETT
 		return a
 	}
-	if a.prio > b.prio {
-		a.right = treapMerge(a.right, b)
-		a.pull()
-		a.parent = nil
+	if nodes[a].prio > nodes[b].prio {
+		nodes[a].right = treapMerge(nodes, nodes[a].right, b)
+		ettPull(nodes, a)
+		nodes[a].parent = nilETT
 		return a
 	}
-	b.left = treapMerge(a, b.left)
-	b.pull()
-	b.parent = nil
+	nodes[b].left = treapMerge(nodes, a, nodes[b].left)
+	ettPull(nodes, b)
+	nodes[b].parent = nilETT
 	return b
 }
 
 // treapSplit splits t into (l, r) where l has exactly k nodes.
-func treapSplit(t *ettNode, k int) (*ettNode, *ettNode) {
-	if t == nil {
-		return nil, nil
+func treapSplit(nodes []ettNode, t uint32, k int32) (uint32, uint32) {
+	if t == nilETT {
+		return nilETT, nilETT
 	}
 	if k <= 0 {
-		t.parent = nil
-		return nil, t
+		nodes[t].parent = nilETT
+		return nilETT, t
 	}
-	if k >= t.nodeCount {
-		t.parent = nil
-		return t, nil
+	if k >= nodes[t].nodeCount {
+		nodes[t].parent = nilETT
+		return t, nilETT
 	}
-	leftCnt := 0
-	if t.left != nil {
-		leftCnt = t.left.nodeCount
+	var leftCnt int32
+	if tl := nodes[t].left; tl != nilETT {
+		leftCnt = nodes[tl].nodeCount
 	}
 	if k <= leftCnt {
-		l, r := treapSplit(t.left, k)
-		t.left = r
-		t.pull()
-		t.parent = nil
-		if l != nil {
-			l.parent = nil
+		l, r := treapSplit(nodes, nodes[t].left, k)
+		nodes[t].left = r
+		ettPull(nodes, t)
+		nodes[t].parent = nilETT
+		if l != nilETT {
+			nodes[l].parent = nilETT
 		}
 		return l, t
 	}
-	l, r := treapSplit(t.right, k-leftCnt-1)
-	t.right = l
-	t.pull()
-	t.parent = nil
-	if r != nil {
-		r.parent = nil
+	l, r := treapSplit(nodes, nodes[t].right, k-leftCnt-1)
+	nodes[t].right = l
+	ettPull(nodes, t)
+	nodes[t].parent = nilETT
+	if r != nilETT {
+		nodes[r].parent = nilETT
 	}
 	return t, r
 }
 
-func attachHeader(root *ettNode, h *ComponentHeader) {
-	if root == nil {
+func attachHeader(nodes []ettNode, hdrs []ComponentHeader, root uint32, hdrIdx uint32) {
+	if root == nilETT {
 		panic("egglog: attachHeader on nil ETT root")
 	}
-	root.parent = nil
-	root.header = h
-	h.ettRoot = root
+	nodes[root].parent = nilETT
+	nodes[root].headerIdx = hdrIdx
+	if hdrIdx != nilHdr {
+		hdrs[hdrIdx].ettRoot = root
+	}
 }
 
 // ettReroot cyclically rotates vNode's Euler tour so vNode is at index 0, preserving ComponentHeader.
-func ettReroot(vNode *ettNode) *ettNode {
-	root := ettFindRoot(vNode)
-	pos := ettRankOf(vNode)
+func ettReroot(nodes []ettNode, hdrs []ComponentHeader, vNode uint32) uint32 {
+	root := ettFindRoot(nodes, vNode)
+	pos := ettRankOf(nodes, vNode)
 	if pos == 0 {
 		return root
 	}
-	h := root.header
-	root.header = nil
-	l, r := treapSplit(root, pos)
-	newRoot := treapMerge(r, l)
-	if h != nil {
-		attachHeader(newRoot, h)
+	hIdx := nodes[root].headerIdx
+	nodes[root].headerIdx = nilHdr
+	l, r := treapSplit(nodes, root, pos)
+	newRoot := treapMerge(nodes, r, l)
+	if hIdx != nilHdr {
+		attachHeader(nodes, hdrs, newRoot, hIdx)
 	}
 	return newRoot
 }
 
-// ettLink merges uNode's and vNode's Euler tours via half-edges heUV and heVU under keepHeader.
-func ettLink(uNode, vNode, heUV, heVU *ettNode, keepHeader *ComponentHeader) *ettNode {
-	tu := ettReroot(uNode)
-	tv := ettReroot(vNode)
-	tu.header = nil
-	tv.header = nil
-	merged := treapMerge(treapMerge(tu, heUV), treapMerge(tv, heVU))
-	if keepHeader != nil {
-		attachHeader(merged, keepHeader)
+// ettLink merges uNode's and vNode's Euler tours via half-edges heUV and heVU under keepHdrIdx.
+func ettLink(nodes []ettNode, hdrs []ComponentHeader, uNode, vNode, heUV, heVU uint32, keepHdrIdx uint32) uint32 {
+	tu := ettReroot(nodes, hdrs, uNode)
+	tv := ettReroot(nodes, hdrs, vNode)
+	nodes[tu].headerIdx = nilHdr
+	nodes[tv].headerIdx = nilHdr
+	merged := treapMerge(nodes, treapMerge(nodes, tu, heUV), treapMerge(nodes, tv, heVU))
+	if keepHdrIdx != nilHdr {
+		attachHeader(nodes, hdrs, merged, keepHdrIdx)
 	}
 	return merged
 }
 
 // ettCut removes tree edge half-edges (he1, he2) and returns (largeRoot, smallRoot),
-// keeping oldHeader on largeRoot and assigning newHeader to smallRoot.
-func ettCut(he1, he2 *ettNode, oldHeader, newHeader *ComponentHeader) (*ettNode, *ettNode) {
-	root := ettFindRoot(he1)
-	root.header = nil
-	p1 := ettRankOf(he1)
-	p2 := ettRankOf(he2)
+// keeping oldHdrIdx on largeRoot and assigning newHdrIdx (which may be nilHdr) to smallRoot.
+func ettCut(nodes []ettNode, hdrs []ComponentHeader, he1, he2 uint32, oldHdrIdx, newHdrIdx uint32) (uint32, uint32) {
+	root := ettFindRoot(nodes, he1)
+	nodes[root].headerIdx = nilHdr
+	p1 := ettRankOf(nodes, he1)
+	p2 := ettRankOf(nodes, he2)
 	if p1 > p2 {
 		p1, p2 = p2, p1
 	}
-	a, rest := treapSplit(root, p1)
-	_, rest2 := treapSplit(rest, 1)
-	b, rest3 := treapSplit(rest2, p2-p1-1)
-	_, c := treapSplit(rest3, 1)
-	t1 := treapMerge(a, c)
+	a, rest := treapSplit(nodes, root, p1)
+	_, rest2 := treapSplit(nodes, rest, 1)
+	b, rest3 := treapSplit(nodes, rest2, p2-p1-1)
+	_, c := treapSplit(nodes, rest3, 1)
+	t1 := treapMerge(nodes, a, c)
 	t2 := b
-	if t1 == nil || t2 == nil {
+	if t1 == nilETT || t2 == nilETT {
 		panic(fmt.Sprintf("egglog: ettCut produced nil side (p1=%d p2=%d)", p1, p2))
 	}
-	if t1.subSize >= t2.subSize {
-		attachHeader(t1, oldHeader)
-		attachHeader(t2, newHeader)
+	if nodes[t1].subSize >= nodes[t2].subSize {
+		attachHeader(nodes, hdrs, t1, oldHdrIdx)
+		attachHeader(nodes, hdrs, t2, newHdrIdx)
 		return t1, t2
 	}
-	attachHeader(t2, oldHeader)
-	attachHeader(t1, newHeader)
+	attachHeader(nodes, hdrs, t2, oldHdrIdx)
+	attachHeader(nodes, hdrs, t1, newHdrIdx)
 	return t2, t1
 }
 
-func ettForEachVertex(root *ettNode, fn func(RawID)) {
-	if root == nil {
+func ettForEachVertex(nodes []ettNode, root uint32, fn func(RawID)) {
+	if root == nilETT {
 		return
 	}
-	ettForEachVertex(root.left, fn)
-	if root.isVertex {
-		fn(root.raw)
+	n := &nodes[root]
+	ettForEachVertex(nodes, n.left, fn)
+	if (n.flags & ettFlagVertex) != 0 {
+		fn(n.raw)
 	}
-	ettForEachVertex(root.right, fn)
+	ettForEachVertex(nodes, n.right, fn)
 }
 
-func ettForEachActiveUse(root *ettNode, fn func(RawID)) {
-	if root == nil || !root.subActiveUse {
+func ettForEachActiveUse(nodes []ettNode, root uint32, fn func(RawID)) {
+	if root == nilETT || (nodes[root].flags&ettFlagSubActive) == 0 {
 		return
 	}
-	ettForEachActiveUse(root.left, fn)
-	if root.isVertex && root.selfActiveUse {
-		fn(root.raw)
+	n := &nodes[root]
+	ettForEachActiveUse(nodes, n.left, fn)
+	if (n.flags & (ettFlagVertex | ettFlagSelfActive)) == (ettFlagVertex | ettFlagSelfActive) {
+		fn(n.raw)
 	}
-	ettForEachActiveUse(root.right, fn)
+	ettForEachActiveUse(nodes, n.right, fn)
 }
 
-func ettForEachNonTree(root *ettNode, fn func(RawID)) {
-	if root == nil || !root.subNonTree {
+func ettForEachNonTree(nodes []ettNode, root uint32, fn func(RawID)) {
+	if root == nilETT || (nodes[root].flags&ettFlagSubNonTree) == 0 {
 		return
 	}
-	ettForEachNonTree(root.left, fn)
-	if root.isVertex && root.selfNonTree {
-		fn(root.raw)
+	n := &nodes[root]
+	ettForEachNonTree(nodes, n.left, fn)
+	if (n.flags & (ettFlagVertex | ettFlagSelfNonTree)) == (ettFlagVertex | ettFlagSelfNonTree) {
+		fn(n.raw)
 	}
-	ettForEachNonTree(root.right, fn)
+	ettForEachNonTree(nodes, n.right, fn)
 }
 
 // ettVerifyTree checks all structural invariants on a Tier-L ETT rooted at root.
-func ettVerifyTree(root *ettNode, wantHeader *ComponentHeader) error {
-	if root == nil {
-		return fmt.Errorf("nil ETT root for class %d", wantHeader.classID)
+func ettVerifyTree(nodes []ettNode, hdrs []ComponentHeader, root uint32, wantHdrIdx uint32) error {
+	wantClass := hdrs[wantHdrIdx].classID
+	if root == nilETT {
+		return fmt.Errorf("nil ETT root for class %d", wantClass)
 	}
-	if root.parent != nil {
-		return fmt.Errorf("ETT root for class %d has non-nil parent", wantHeader.classID)
+	if nodes[root].parent != nilETT {
+		return fmt.Errorf("ETT root for class %d has non-nil parent", wantClass)
 	}
-	if root.header != wantHeader {
-		return fmt.Errorf("ETT root header mismatch for class %d", wantHeader.classID)
+	if nodes[root].headerIdx != wantHdrIdx {
+		return fmt.Errorf("ETT root header mismatch for class %d", wantClass)
 	}
-	var walk func(n, parent *ettNode) (int, int, [MaxLattices]uint64, bool, bool, uint32, error)
-	walk = func(n, parent *ettNode) (int, int, [MaxLattices]uint64, bool, bool, uint32, error) {
-		if n == nil {
+	var walk func(idx, parent uint32) (int32, int32, [MaxLattices]uint64, bool, bool, uint32, error)
+	walk = func(idx, parent uint32) (int32, int32, [MaxLattices]uint64, bool, bool, uint32, error) {
+		if idx == nilETT {
 			return 0, 0, [MaxLattices]uint64{}, false, false, 0, nil
 		}
+		n := &nodes[idx]
 		if n.parent != parent {
 			return 0, 0, [MaxLattices]uint64{}, false, false, 0, fmt.Errorf("ETT parent pointer mismatch")
 		}
-		if parent != nil && n.header != nil {
+		if parent != nilETT && n.headerIdx != nilHdr {
 			return 0, 0, [MaxLattices]uint64{}, false, false, 0, fmt.Errorf("non-root ETT node has non-nil header")
 		}
-		lc, ls, ll, la, lnt, ld, err := walk(n.left, n)
+		lc, ls, ll, la, lnt, ld, err := walk(n.left, idx)
 		if err != nil {
 			return 0, 0, [MaxLattices]uint64{}, false, false, 0, err
 		}
-		rc, rs, rl, ra, rnt, rd, err := walk(n.right, n)
+		rc, rs, rl, ra, rnt, rd, err := walk(n.right, idx)
 		if err != nil {
 			return 0, 0, [MaxLattices]uint64{}, false, false, 0, err
 		}
@@ -526,20 +540,22 @@ func ettVerifyTree(root *ettNode, wantHeader *ComponentHeader) error {
 		au := la || ra
 		nt := lnt || rnt
 		dd := ld + rd
-		if n.isVertex {
+		if (n.flags & ettFlagVertex) != 0 {
 			sz++
 			for i := 0; i < MaxLattices; i++ {
 				lat[i] |= n.valLat[i]
 			}
-			au = au || n.selfActiveUse
-			nt = nt || n.selfNonTree
+			au = au || (n.flags&ettFlagSelfActive) != 0
+			nt = nt || (n.flags&ettFlagSelfNonTree) != 0
 			dd += n.selfDerivedD
 		}
-		if n.nodeCount != cnt || n.subSize != sz || n.subLat != lat || n.subActiveUse != au || n.subNonTree != nt || n.subDerivedD != dd {
+		gotAU := (n.flags & ettFlagSubActive) != 0
+		gotNT := (n.flags & ettFlagSubNonTree) != 0
+		if n.nodeCount != cnt || n.subSize != sz || n.subLat != lat || gotAU != au || gotNT != nt || n.subDerivedD != dd {
 			return 0, 0, [MaxLattices]uint64{}, false, false, 0, fmt.Errorf("ETT aggregate mismatch on node raw=%d", n.raw)
 		}
 		return cnt, sz, lat, au, nt, dd, nil
 	}
-	_, _, _, _, _, _, err := walk(root, nil)
+	_, _, _, _, _, _, err := walk(root, nilETT)
 	return err
 }

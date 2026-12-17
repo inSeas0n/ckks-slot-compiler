@@ -25,9 +25,9 @@ type edgeRec struct {
 	childCount uint8
 	children   [MaxTermArity]UnionPair
 
-	lctEdge *lctNode
-	heUV    *ettNode
-	heVU    *ettNode
+	lctEdge uint32
+	heUV    uint32
+	heVU    uint32
 }
 
 type edgeProvInit struct {
@@ -43,8 +43,8 @@ type vData struct {
 	active     bool
 	inTierL    bool
 	tierSClass ClassID
-	lct        *lctNode
-	ett        *ettNode
+	lct        uint32
+	ett        uint32
 
 	treeAdj    []adjEntry
 	nonTreeAdj []adjEntry
@@ -97,7 +97,7 @@ type connForest struct {
 	verts        []vData
 	edges        []edgeRec
 	tierS        map[ClassID]*tierSComp
-	tierL        map[ClassID]*ComponentHeader
+	tierL        map[ClassID]uint32
 	tierSPool    []*tierSComp
 	mergeScratch []RawID
 	bfsStamp     uint32
@@ -106,99 +106,118 @@ type connForest struct {
 	bfsParentE   []EdgeID
 	bfsParentR   []uint32
 
-	// Stable 256-node slab arenas + intrusive free-lists for zero-alloc Tier-L LCT/ETT nodes.
-	lctSlabs  []*[256]lctNode
-	lctCursor int
-	lctFree   *lctNode
-	ettSlabs  []*[256]ettNode
-	ettCursor int
-	ettFree   *ettNode
+	// Strictly noscan flat uint32 arenas + intrusive free-lists for Tier-L LCT/ETT/Header nodes.
+	// Index 0 is reserved as the nil sentinel (nilLCT / nilETT / nilHdr).
+	lctArena []lctNode
+	lctFree  uint32
+	ettArena []ettNode
+	ettFree  uint32
+	hdrArena []ComponentHeader
+	hdrFree  []uint32
 }
 
-func (f *connForest) allocLCTVertex(v RawID) *lctNode {
-	n := f.allocLCTNode()
-	n.isEdge = false
-	n.raw = v
-	n.eid = InvalidEdge
-	n.maxEdge = InvalidEdge
-	return n
-}
-
-func (f *connForest) allocLCTEdge(eid EdgeID, rank uint32, epoch uint64) *lctNode {
-	n := f.allocLCTNode()
-	n.isEdge = true
-	n.raw = InvalidRaw
-	n.eid = eid
-	n.rank = rank
-	n.epoch = epoch
-	n.maxRank = rank
-	n.maxEdge = eid
-	return n
-}
-
-func (f *connForest) allocLCTNode() *lctNode {
-	if f.lctFree != nil {
-		n := f.lctFree
-		f.lctFree = n.parent
-		n.parent = nil
-		return n
+func (f *connForest) allocLCTVertex(v RawID) uint32 {
+	idx := f.allocLCTNode()
+	f.lctArena[idx] = lctNode{
+		raw:     v,
+		eid:     InvalidEdge,
+		maxEdge: InvalidEdge,
 	}
-	slabIdx := f.lctCursor >> 8
-	off := f.lctCursor & 255
-	if slabIdx >= len(f.lctSlabs) {
-		f.lctSlabs = append(f.lctSlabs, new([256]lctNode))
-	}
-	f.lctCursor++
-	return &f.lctSlabs[slabIdx][off]
+	return idx
 }
 
-func (f *connForest) freeLCT(n *lctNode) {
-	if n == nil {
+func (f *connForest) allocLCTEdge(eid EdgeID, rank uint32, epoch uint64) uint32 {
+	idx := f.allocLCTNode()
+	f.lctArena[idx] = lctNode{
+		epoch:   epoch,
+		raw:     InvalidRaw,
+		eid:     eid,
+		rank:    rank,
+		maxRank: rank,
+		maxEdge: eid,
+		flags:   lctFlagIsEdge,
+	}
+	return idx
+}
+
+func (f *connForest) allocLCTNode() uint32 {
+	if f.lctFree != nilLCT {
+		idx := f.lctFree
+		f.lctFree = f.lctArena[idx].parent
+		return idx
+	}
+	idx := uint32(len(f.lctArena))
+	f.lctArena = append(f.lctArena, lctNode{})
+	return idx
+}
+
+func (f *connForest) freeLCT(idx uint32) {
+	if idx == nilLCT {
 		return
 	}
-	*n = lctNode{parent: f.lctFree}
-	f.lctFree = n
+	f.lctArena[idx] = lctNode{parent: f.lctFree}
+	f.lctFree = idx
 }
 
-func (f *connForest) allocETTNode() *ettNode {
-	if f.ettFree != nil {
-		n := f.ettFree
-		f.ettFree = n.parent
-		n.parent = nil
-		return n
+func (f *connForest) allocETTNode() uint32 {
+	if f.ettFree != nilETT {
+		idx := f.ettFree
+		f.ettFree = f.ettArena[idx].parent
+		return idx
 	}
-	slabIdx := f.ettCursor >> 8
-	off := f.ettCursor & 255
-	if slabIdx >= len(f.ettSlabs) {
-		f.ettSlabs = append(f.ettSlabs, new([256]ettNode))
+	idx := uint32(len(f.ettArena))
+	f.ettArena = append(f.ettArena, ettNode{})
+	return idx
+}
+
+func (f *connForest) allocETTEdge(eid EdgeID) uint32 {
+	idx := f.allocETTNode()
+	f.ettArena[idx] = ettNode{
+		prio:      f.nextPrio(),
+		nodeCount: 1,
+		raw:       InvalidRaw,
+		eid:       eid,
 	}
-	f.ettCursor++
-	return &f.ettSlabs[slabIdx][off]
+	return idx
 }
 
-func (f *connForest) allocETTEdge(eid EdgeID) *ettNode {
-	n := f.allocETTNode()
-	n.prio = f.nextPrio()
-	n.nodeCount = 1
-	n.raw = InvalidRaw
-	n.eid = eid
-	return n
-}
-
-func (f *connForest) freeETT(n *ettNode) {
-	if n == nil {
+func (f *connForest) freeETT(idx uint32) {
+	if idx == nilETT {
 		return
 	}
-	*n = ettNode{parent: f.ettFree}
-	f.ettFree = n
+	f.ettArena[idx] = ettNode{parent: f.ettFree}
+	f.ettFree = idx
+}
+
+func (f *connForest) allocHeader(cid ClassID) uint32 {
+	if n := len(f.hdrFree); n > 0 {
+		idx := f.hdrFree[n-1]
+		f.hdrFree = f.hdrFree[:n-1]
+		f.hdrArena[idx] = ComponentHeader{classID: cid}
+		return idx
+	}
+	idx := uint32(len(f.hdrArena))
+	f.hdrArena = append(f.hdrArena, ComponentHeader{classID: cid})
+	return idx
+}
+
+func (f *connForest) freeHeader(idx uint32) {
+	if idx == nilHdr {
+		return
+	}
+	f.hdrArena[idx] = ComponentHeader{}
+	f.hdrFree = append(f.hdrFree, idx)
 }
 
 func newConnForest(cfg Config, stats *Stats) *connForest {
 	return &connForest{
-		cfg:   cfg,
-		stats: stats,
-		tierS: make(map[ClassID]*tierSComp),
-		tierL: make(map[ClassID]*ComponentHeader),
+		cfg:      cfg,
+		stats:    stats,
+		tierS:    make(map[ClassID]*tierSComp),
+		tierL:    make(map[ClassID]uint32),
+		lctArena: make([]lctNode, 1, 64),
+		ettArena: make([]ettNode, 1, 64),
+		hdrArena: make([]ComponentHeader, 1, 16),
 	}
 }
 
@@ -282,26 +301,28 @@ func (f *connForest) reset(numTerms int) {
 		clear(f.tierS)
 	}
 	if f.tierL == nil {
-		f.tierL = make(map[ClassID]*ComponentHeader)
+		f.tierL = make(map[ClassID]uint32)
 	} else {
 		clear(f.tierL)
 	}
-	if f.lctCursor > 0 {
-		usedSlabs := (f.lctCursor + 255) >> 8
-		for i := 0; i < usedSlabs; i++ {
-			clear(f.lctSlabs[i][:])
-		}
-		f.lctCursor = 0
-		f.lctFree = nil
+	if len(f.lctArena) == 0 {
+		f.lctArena = make([]lctNode, 1, 64)
+	} else {
+		f.lctArena = f.lctArena[:1]
 	}
-	if f.ettCursor > 0 {
-		usedSlabs := (f.ettCursor + 255) >> 8
-		for i := 0; i < usedSlabs; i++ {
-			clear(f.ettSlabs[i][:])
-		}
-		f.ettCursor = 0
-		f.ettFree = nil
+	f.lctFree = nilLCT
+	if len(f.ettArena) == 0 {
+		f.ettArena = make([]ettNode, 1, 64)
+	} else {
+		f.ettArena = f.ettArena[:1]
 	}
+	f.ettFree = nilETT
+	if len(f.hdrArena) == 0 {
+		f.hdrArena = make([]ComponentHeader, 1, 16)
+	} else {
+		f.hdrArena = f.hdrArena[:1]
+	}
+	f.hdrFree = f.hdrFree[:0]
 	f.bfsStamp = 0
 	if cap(f.bfsSide) >= numTerms {
 		f.bfsSide = f.bfsSide[:numTerms]
@@ -411,8 +432,8 @@ func (f *connForest) ensureVertex(id RawID) ClassID {
 	vd.active = true
 	vd.inTierL = false
 	vd.tierSClass = cid
-	vd.lct = nil
-	vd.ett = nil
+	vd.lct = nilLCT
+	vd.ett = nilETT
 	vd.treeAdj = vd.treeAdj[:0]
 	vd.nonTreeAdj = vd.nonTreeAdj[:0]
 	vd.valLat = [MaxLattices]uint64{}
@@ -432,9 +453,12 @@ func (f *connForest) removeIsolatedVertex(id RawID) {
 		panic(fmt.Sprintf("egglog: removeIsolatedVertex(%d) with live edges (tree=%d nonTree=%d)", id, len(vd.treeAdj), len(vd.nonTreeAdj)))
 	}
 	if vd.inTierL {
-		root := ettFindRoot(vd.ett)
-		if root != nil && root.header != nil {
-			delete(f.tierL, root.header.classID)
+		root := ettFindRoot(f.ettArena, vd.ett)
+		if root != nilETT {
+			if hIdx := f.ettArena[root].headerIdx; hIdx != nilHdr {
+				delete(f.tierL, f.hdrArena[hIdx].classID)
+				f.freeHeader(hIdx)
+			}
 		}
 		f.freeLCT(vd.lct)
 		f.freeETT(vd.ett)
@@ -446,8 +470,8 @@ func (f *connForest) removeIsolatedVertex(id RawID) {
 	vd.active = false
 	vd.inTierL = false
 	vd.tierSClass = InvalidClass
-	vd.lct = nil
-	vd.ett = nil
+	vd.lct = nilLCT
+	vd.ett = nilETT
 	vd.valLat = [MaxLattices]uint64{}
 	vd.activeUse = false
 	vd.derivedDeg = 0
@@ -465,15 +489,18 @@ func (f *connForest) find(id RawID) ClassID {
 	if !vd.inTierL {
 		return vd.tierSClass
 	}
-	return ettFindRoot(vd.ett).header.classID
+	root := ettFindRoot(f.ettArena, vd.ett)
+	return f.hdrArena[f.ettArena[root].headerIdx].classID
 }
 
 func (f *connForest) classSize(c ClassID) int {
 	if sc, ok := f.tierS[c]; ok {
 		return len(sc.members)
 	}
-	if hdr, ok := f.tierL[c]; ok && hdr.ettRoot != nil {
-		return hdr.ettRoot.subSize
+	if hIdx, ok := f.tierL[c]; ok {
+		if root := f.hdrArena[hIdx].ettRoot; root != nilETT {
+			return int(f.ettArena[root].subSize)
+		}
 	}
 	return 0
 }
@@ -484,12 +511,14 @@ func (f *connForest) classMembers(c ClassID) []RawID {
 		copy(out, sc.members)
 		return out
 	}
-	if hdr, ok := f.tierL[c]; ok && hdr.ettRoot != nil {
-		out := make([]RawID, 0, hdr.ettRoot.subSize)
-		ettForEachVertex(hdr.ettRoot, func(v RawID) {
-			out = append(out, v)
-		})
-		return out
+	if hIdx, ok := f.tierL[c]; ok {
+		if root := f.hdrArena[hIdx].ettRoot; root != nilETT {
+			out := make([]RawID, 0, f.ettArena[root].subSize)
+			ettForEachVertex(f.ettArena, root, func(v RawID) {
+				out = append(out, v)
+			})
+			return out
+		}
 	}
 	return nil
 }
@@ -503,8 +532,10 @@ func (f *connForest) forEachClassMember(c ClassID, fn func(RawID)) {
 		}
 		return
 	}
-	if hdr, ok := f.tierL[c]; ok && hdr.ettRoot != nil {
-		ettForEachVertex(hdr.ettRoot, fn)
+	if hIdx, ok := f.tierL[c]; ok {
+		if root := f.hdrArena[hIdx].ettRoot; root != nilETT {
+			ettForEachVertex(f.ettArena, root, fn)
+		}
 	}
 }
 
@@ -512,17 +543,18 @@ func (f *connForest) classRepVertex(c ClassID) RawID {
 	if sc, ok := f.tierS[c]; ok && len(sc.members) > 0 {
 		return sc.members[0]
 	}
-	if hdr, ok := f.tierL[c]; ok && hdr.ettRoot != nil {
-		cur := hdr.ettRoot
-		for cur != nil {
-			if cur.left != nil && cur.left.subSize > 0 {
-				cur = cur.left
+	if hIdx, ok := f.tierL[c]; ok {
+		cur := f.hdrArena[hIdx].ettRoot
+		for cur != nilETT {
+			n := &f.ettArena[cur]
+			if n.left != nilETT && f.ettArena[n.left].subSize > 0 {
+				cur = n.left
 				continue
 			}
-			if cur.isVertex {
-				return cur.raw
+			if (n.flags & ettFlagVertex) != 0 {
+				return n.raw
 			}
-			cur = cur.right
+			cur = n.right
 		}
 	}
 	return InvalidRaw
@@ -532,8 +564,10 @@ func (f *connForest) classLattices(c ClassID) [MaxLattices]uint64 {
 	if sc, ok := f.tierS[c]; ok {
 		return sc.subLat
 	}
-	if hdr, ok := f.tierL[c]; ok && hdr.ettRoot != nil {
-		return hdr.ettRoot.subLat
+	if hIdx, ok := f.tierL[c]; ok {
+		if root := f.hdrArena[hIdx].ettRoot; root != nilETT {
+			return f.ettArena[root].subLat
+		}
 	}
 	return [MaxLattices]uint64{}
 }
@@ -542,8 +576,10 @@ func (f *connForest) classDerivedEdgeCount(c ClassID) uint32 {
 	if sc, ok := f.tierS[c]; ok {
 		return sc.derivedDeg / 2
 	}
-	if hdr, ok := f.tierL[c]; ok && hdr.ettRoot != nil {
-		return hdr.ettRoot.subDerivedD / 2
+	if hIdx, ok := f.tierL[c]; ok {
+		if root := f.hdrArena[hIdx].ettRoot; root != nilETT {
+			return f.ettArena[root].subDerivedD / 2
+		}
 	}
 	return 0
 }
@@ -559,8 +595,8 @@ func (f *connForest) setVertexLat(v RawID, lat LatID, bits uint64) {
 	}
 	vd.valLat[lat] = bits
 	if vd.inTierL {
-		vd.ett.valLat[lat] = bits
-		ettUpdateUp(vd.ett)
+		f.ettArena[vd.ett].valLat[lat] = bits
+		ettUpdateUp(f.ettArena, vd.ett)
 		return
 	}
 	sc := f.tierS[vd.tierSClass]
@@ -588,8 +624,12 @@ func (f *connForest) setVertexActiveUse(v RawID, active bool) {
 	}
 	vd.activeUse = active
 	if vd.inTierL {
-		vd.ett.selfActiveUse = active
-		ettUpdateUp(vd.ett)
+		if active {
+			f.ettArena[vd.ett].flags |= ettFlagSelfActive
+		} else {
+			f.ettArena[vd.ett].flags &^= ettFlagSelfActive
+		}
+		ettUpdateUp(f.ettArena, vd.ett)
 	}
 }
 
@@ -601,8 +641,8 @@ func (f *connForest) updateDerivedDeg(v RawID, delta int) {
 		vd.derivedDeg -= uint32(-delta)
 	}
 	if vd.inTierL {
-		vd.ett.selfDerivedD = vd.derivedDeg
-		ettUpdateUp(vd.ett)
+		f.ettArena[vd.ett].selfDerivedD = vd.derivedDeg
+		ettUpdateUp(f.ettArena, vd.ett)
 	} else if sc := f.tierS[vd.tierSClass]; sc != nil {
 		if delta > 0 {
 			sc.derivedDeg += uint32(delta)
@@ -616,9 +656,14 @@ func (f *connForest) syncNonTreeFlag(v RawID) {
 	vd := &f.verts[v]
 	if vd.inTierL {
 		has := len(vd.nonTreeAdj) > 0
-		if vd.ett.selfNonTree != has {
-			vd.ett.selfNonTree = has
-			ettUpdateUp(vd.ett)
+		cur := (f.ettArena[vd.ett].flags & ettFlagSelfNonTree) != 0
+		if cur != has {
+			if has {
+				f.ettArena[vd.ett].flags |= ettFlagSelfNonTree
+			} else {
+				f.ettArena[vd.ett].flags &^= ettFlagSelfNonTree
+			}
+			ettUpdateUp(f.ettArena, vd.ett)
 		}
 	}
 }
@@ -715,7 +760,7 @@ func (f *connForest) bottleneckRank(u, v RawID) (uint32, bool) {
 		return 0, false
 	}
 	if f.verts[u].inTierL {
-		r, _ := lctPathMaxEdge(f.verts[u].lct, f.verts[v].lct)
+		r, _ := lctPathMaxEdge(f.lctArena, f.verts[u].lct, f.verts[v].lct)
 		return r, true
 	}
 	r, _ := f.tierSPathMaxEdge(u, v)
@@ -725,7 +770,7 @@ func (f *connForest) bottleneckRank(u, v RawID) (uint32, bool) {
 // pathMaxEdge returns (maxRank, maxEdgeID) along unique MSF tree path u..v (caller guarantees Find(u)==Find(v) && u!=v).
 func (f *connForest) pathMaxEdge(u, v RawID) (uint32, EdgeID) {
 	if f.verts[u].inTierL {
-		return lctPathMaxEdge(f.verts[u].lct, f.verts[v].lct)
+		return lctPathMaxEdge(f.lctArena, f.verts[u].lct, f.verts[v].lct)
 	}
 	return f.tierSPathMaxEdge(u, v)
 }
@@ -783,7 +828,7 @@ func (f *connForest) treePathEdges(u, v RawID) ([]EdgeID, bool) {
 		return nil, false
 	}
 	if f.verts[u].inTierL {
-		return lctPathEdges(f.verts[u].lct, f.verts[v].lct), true
+		return lctPathEdges(f.lctArena, f.verts[u].lct, f.verts[v].lct), true
 	}
 	stamp := f.nextStamp()
 	var qBuf [64]RawID
@@ -847,29 +892,34 @@ func (f *connForest) forEachReachableAtRankLe(anchor RawID, maxRank uint32, fn f
 }
 
 // buildTierLStructures creates LCT & ETT nodes for a Tier-S component and links its existing tree edges,
-// attaching targetHeader to the resulting ETT root.
-func (f *connForest) buildTierLStructures(sc *tierSComp, targetHeader *ComponentHeader) {
+// attaching targetHdrIdx (if != nilHdr) to the resulting ETT root.
+func (f *connForest) buildTierLStructures(sc *tierSComp, targetHdrIdx uint32) {
 	for _, v := range sc.members {
 		vd := &f.verts[v]
 		vd.inTierL = true
 		vd.tierSClass = InvalidClass
 		vd.lct = f.allocLCTVertex(v)
-		en := f.allocETTNode()
-		en.prio = f.nextPrio()
-		en.nodeCount = 1
-		en.subSize = 1
-		en.isVertex = true
-		en.raw = v
-		en.eid = InvalidEdge
-		en.valLat = vd.valLat
-		en.subLat = vd.valLat
-		en.selfActiveUse = vd.activeUse
-		en.subActiveUse = vd.activeUse
-		en.selfNonTree = len(vd.nonTreeAdj) > 0
-		en.subNonTree = len(vd.nonTreeAdj) > 0
-		en.selfDerivedD = vd.derivedDeg
-		en.subDerivedD = vd.derivedDeg
-		vd.ett = en
+		enIdx := f.allocETTNode()
+		flags := ettFlagVertex
+		if vd.activeUse {
+			flags |= ettFlagSelfActive | ettFlagSubActive
+		}
+		if len(vd.nonTreeAdj) > 0 {
+			flags |= ettFlagSelfNonTree | ettFlagSubNonTree
+		}
+		f.ettArena[enIdx] = ettNode{
+			prio:         f.nextPrio(),
+			valLat:       vd.valLat,
+			subLat:       vd.valLat,
+			nodeCount:    1,
+			subSize:      1,
+			raw:          v,
+			eid:          InvalidEdge,
+			selfDerivedD: vd.derivedDeg,
+			subDerivedD:  vd.derivedDeg,
+			flags:        flags,
+		}
+		vd.ett = enIdx
 	}
 	// Link all existing tree edges once each (canonical orientation u < v).
 	for _, v := range sc.members {
@@ -878,65 +928,69 @@ func (f *connForest) buildTierLStructures(sc *tierSComp, targetHeader *Component
 				er := &f.edges[ae.eid]
 				eLCT := f.allocLCTEdge(ae.eid, er.rank, er.epoch)
 				er.lctEdge = eLCT
-				lctLinkEdge(f.verts[er.u].lct, f.verts[er.v].lct, eLCT)
+				lctLinkEdge(f.lctArena, f.verts[er.u].lct, f.verts[er.v].lct, eLCT)
 
 				heUV := f.allocETTEdge(ae.eid)
 				heVU := f.allocETTEdge(ae.eid)
 				er.heUV = heUV
 				er.heVU = heVU
-				ettLink(f.verts[er.u].ett, f.verts[er.v].ett, heUV, heVU, nil)
+				ettLink(f.ettArena, f.hdrArena, f.verts[er.u].ett, f.verts[er.v].ett, heUV, heVU, nilHdr)
 			}
 		}
 	}
-	root := ettFindRoot(f.verts[sc.members[0]].ett)
-	attachHeader(root, targetHeader)
+	root := ettFindRoot(f.ettArena, f.verts[sc.members[0]].ett)
+	if targetHdrIdx != nilHdr {
+		attachHeader(f.ettArena, f.hdrArena, root, targetHdrIdx)
+	}
 }
 
-func (f *connForest) promoteTierSToTierL(cid ClassID) *ComponentHeader {
+func (f *connForest) promoteTierSToTierL(cid ClassID) uint32 {
 	sc := f.tierS[cid]
 	delete(f.tierS, cid)
-	hdr := &ComponentHeader{classID: cid}
-	f.buildTierLStructures(sc, hdr)
+	hdrIdx := f.allocHeader(cid)
+	f.buildTierLStructures(sc, hdrIdx)
 	f.freeTierSComp(sc)
-	f.tierL[cid] = hdr
+	f.tierL[cid] = hdrIdx
 	f.stats.TierLPromotions++
-	return hdr
+	return hdrIdx
 }
 
-func (f *connForest) demoteTierLToTierS(hdr *ComponentHeader) *tierSComp {
-	cid := hdr.classID
-	root := hdr.ettRoot
-	members := make([]RawID, 0, root.subSize)
-	ettForEachVertex(root, func(v RawID) {
+func (f *connForest) demoteTierLToTierS(hdrIdx uint32) *tierSComp {
+	cid := f.hdrArena[hdrIdx].classID
+	root := f.hdrArena[hdrIdx].ettRoot
+	rn := &f.ettArena[root]
+	members := make([]RawID, 0, rn.subSize)
+	ettForEachVertex(f.ettArena, root, func(v RawID) {
 		members = append(members, v)
 	})
-	subLat := root.subLat
-	derivedDeg := root.subDerivedD
-	root.header = nil
+	subLat := rn.subLat
+	derivedDeg := rn.subDerivedD
+	rn.headerIdx = nilHdr
 	delete(f.tierL, cid)
+	f.freeHeader(hdrIdx)
 	for _, v := range members {
 		vd := &f.verts[v]
 		for _, ae := range vd.treeAdj {
 			er := &f.edges[ae.eid]
-			if er.lctEdge != nil {
+			if er.lctEdge != nilLCT {
 				f.freeLCT(er.lctEdge)
-				er.lctEdge = nil
+				er.lctEdge = nilLCT
 			}
-			if er.heUV != nil {
+			if er.heUV != nilETT {
 				f.freeETT(er.heUV)
-				er.heUV = nil
+				er.heUV = nilETT
 			}
-			if er.heVU != nil {
+			if er.heVU != nilETT {
 				f.freeETT(er.heVU)
-				er.heVU = nil
+				er.heVU = nilETT
 			}
 		}
 		f.freeLCT(vd.lct)
 		f.freeETT(vd.ett)
 		vd.inTierL = false
 		vd.tierSClass = cid
-		vd.lct = nil
-		vd.ett = nil
+		vd.lct = nilLCT
+		vd.ett = nilETT
 	}
 	sc := f.allocTierSCompSlice(cid, members, subLat, derivedDeg)
 	f.tierS[cid] = sc
@@ -1009,15 +1063,17 @@ func (f *connForest) addEdge(eid EdgeID) addEdgeResult {
 	f.mergeScratch = f.mergeScratch[:0]
 	if dropS != nil {
 		f.mergeScratch = append(f.mergeScratch, dropS.members...)
-	} else if dropL != nil && dropL.ettRoot != nil {
-		ettForEachVertex(dropL.ettRoot, func(v RawID) {
-			f.mergeScratch = append(f.mergeScratch, v)
-		})
+	} else if dropL != nilHdr {
+		if root := f.hdrArena[dropL].ettRoot; root != nilETT {
+			ettForEachVertex(f.ettArena, root, func(v RawID) {
+				f.mergeScratch = append(f.mergeScratch, v)
+			})
+		}
 	}
 	smallMembers := f.mergeScratch
 
 	totalSize := szU + szV
-	needTierL := !f.cfg.DisableTierL && (keepL != nil || dropL != nil || totalSize > f.cfg.PromoteThreshold)
+	needTierL := !f.cfg.DisableTierL && (keepL != nilHdr || dropL != nilHdr || totalSize > f.cfg.PromoteThreshold)
 
 	if !needTierL {
 		// Fast path: Tier-S + Tier-S -> Tier-S.
@@ -1034,38 +1090,36 @@ func (f *connForest) addEdge(eid EdgeID) addEdgeResult {
 		f.freeTierSComp(dropS)
 	} else {
 		// Tier-L merge: ensure both sides have Tier-L LCT/ETT nodes before linking eid.
-		var keepHdr *ComponentHeader
-		if keepL != nil {
-			keepHdr = keepL
-		} else {
-			keepHdr = &ComponentHeader{classID: keepC}
+		keepHdrIdx := keepL
+		if keepHdrIdx == nilHdr {
+			keepHdrIdx = f.allocHeader(keepC)
 			delete(f.tierS, keepC)
-			f.buildTierLStructures(keepS, keepHdr)
+			f.buildTierLStructures(keepS, keepHdrIdx)
 			f.freeTierSComp(keepS)
-			f.tierL[keepC] = keepHdr
-			if dropL == nil {
+			f.tierL[keepC] = keepHdrIdx
+			if dropL == nilHdr {
 				f.stats.TierLPromotions++
 			}
 		}
-		if dropL != nil {
+		if dropL != nilHdr {
 			delete(f.tierL, dropC)
+			f.freeHeader(dropL)
 		} else {
 			delete(f.tierS, dropC)
-			tmpHdr := &ComponentHeader{classID: dropC}
-			f.buildTierLStructures(dropS, tmpHdr)
+			f.buildTierLStructures(dropS, nilHdr)
 			f.freeTierSComp(dropS)
 		}
 		// Link bridging edge eid in treeAdj, LCT, and ETT!
 		f.attachTreeEdge(eid)
 		eLCT := f.allocLCTEdge(eid, er.rank, er.epoch)
 		er.lctEdge = eLCT
-		lctLinkEdge(f.verts[u].lct, f.verts[v].lct, eLCT)
+		lctLinkEdge(f.lctArena, f.verts[u].lct, f.verts[v].lct, eLCT)
 
 		heUV := f.allocETTEdge(eid)
 		heVU := f.allocETTEdge(eid)
 		er.heUV = heUV
 		er.heVU = heVU
-		ettLink(f.verts[u].ett, f.verts[v].ett, heUV, heVU, keepHdr)
+		ettLink(f.ettArena, f.hdrArena, f.verts[u].ett, f.verts[v].ett, heUV, heVU, keepHdrIdx)
 	}
 
 	f.stats.Merges++
@@ -1092,29 +1146,29 @@ func (f *connForest) evictTreeEdgeForLower(evictE, newE EdgeID) {
 	oldRec.inTree = false
 
 	if inL {
-		hdr := ettFindRoot(f.verts[oldRec.u].ett).header
-		// Cut oldRec in LCT & ETT, then immediately link newRec in LCT & ETT preserving hdr.
-		lctCutEdge(f.verts[oldRec.u].lct, f.verts[oldRec.v].lct, oldRec.lctEdge)
+		root := ettFindRoot(f.ettArena, f.verts[oldRec.u].ett)
+		hdrIdx := f.ettArena[root].headerIdx
+		// Cut oldRec in LCT & ETT, then immediately link newRec in LCT & ETT preserving hdrIdx.
+		lctCutEdge(f.lctArena, f.verts[oldRec.u].lct, f.verts[oldRec.v].lct, oldRec.lctEdge)
 		f.freeLCT(oldRec.lctEdge)
-		oldRec.lctEdge = nil
+		oldRec.lctEdge = nilLCT
 
-		tmpHdr := &ComponentHeader{classID: InvalidClass}
-		ettCut(oldRec.heUV, oldRec.heVU, hdr, tmpHdr)
+		ettCut(f.ettArena, f.hdrArena, oldRec.heUV, oldRec.heVU, hdrIdx, nilHdr)
 		f.freeETT(oldRec.heUV)
 		f.freeETT(oldRec.heVU)
-		oldRec.heUV = nil
-		oldRec.heVU = nil
+		oldRec.heUV = nilETT
+		oldRec.heVU = nilETT
 
 		f.attachTreeEdge(newE)
 		eLCT := f.allocLCTEdge(newE, newRec.rank, newRec.epoch)
 		newRec.lctEdge = eLCT
-		lctLinkEdge(f.verts[newRec.u].lct, f.verts[newRec.v].lct, eLCT)
+		lctLinkEdge(f.lctArena, f.verts[newRec.u].lct, f.verts[newRec.v].lct, eLCT)
 
 		heUV := f.allocETTEdge(newE)
 		heVU := f.allocETTEdge(newE)
 		newRec.heUV = heUV
 		newRec.heVU = heVU
-		ettLink(f.verts[newRec.u].ett, f.verts[newRec.v].ett, heUV, heVU, hdr)
+		ettLink(f.ettArena, f.hdrArena, f.verts[newRec.u].ett, f.verts[newRec.v].ett, heUV, heVU, hdrIdx)
 	} else {
 		f.attachTreeEdge(newE)
 	}
@@ -1303,28 +1357,26 @@ func (f *connForest) cutTreeEdgeTierS(u, v RawID, oldC ClassID, preLat [MaxLatti
 
 func (f *connForest) cutTreeEdgeTierL(eid EdgeID, u, v RawID, oldC ClassID, preLat [MaxLattices]uint64, maxRepairRank uint32) cutResult {
 	er := &f.edges[eid]
-	oldHdr := f.tierL[oldC]
+	oldHdrIdx := f.tierL[oldC]
 
 	// Cut in LCT and ETT.
-	lctCutEdge(f.verts[u].lct, f.verts[v].lct, er.lctEdge)
+	lctCutEdge(f.lctArena, f.verts[u].lct, f.verts[v].lct, er.lctEdge)
 	f.freeLCT(er.lctEdge)
-	er.lctEdge = nil
+	er.lctEdge = nilLCT
 
-	newC := f.allocClassID()
-	newHdr := &ComponentHeader{classID: newC}
-	largeRoot, smallRoot := ettCut(er.heUV, er.heVU, oldHdr, newHdr)
+	largeRoot, smallRoot := ettCut(f.ettArena, f.hdrArena, er.heUV, er.heVU, oldHdrIdx, nilHdr)
 	f.freeETT(er.heUV)
 	f.freeETT(er.heVU)
-	er.heUV = nil
-	er.heVU = nil
+	er.heUV = nilETT
+	er.heVU = nilETT
 
 	// Sparse ETT scan over ONLY vertices in smallRoot that have non-tree edges!
 	bestRep := InvalidEdge
 	bestRank := infRank
 	var crossing []EdgeID
-	ettForEachNonTree(smallRoot, func(x RawID) {
+	ettForEachNonTree(f.ettArena, smallRoot, func(x RawID) {
 		for _, ae := range f.verts[x].nonTreeAdj {
-			if ettFindRoot(f.verts[ae.to].ett) == largeRoot {
+			if ettFindRoot(f.ettArena, f.verts[ae.to].ett) == largeRoot {
 				crossing = append(crossing, ae.eid)
 				if ae.rank < bestRank || (ae.rank == bestRank && ae.eid < bestRep) {
 					bestRank = ae.rank
@@ -1335,7 +1387,7 @@ func (f *connForest) cutTreeEdgeTierL(eid EdgeID, u, v RawID, oldC ClassID, preL
 	})
 
 	if bestRep != InvalidEdge && bestRank <= maxRepairRank {
-		// ZERO-CASCADE SWAP! Re-link largeRoot and smallRoot via bestRep under oldHdr.
+		// ZERO-CASCADE SWAP! Re-link largeRoot and smallRoot via bestRep under oldHdrIdx.
 		rep := &f.edges[bestRep]
 		f.verts[rep.u].nonTreeAdj = removeAdj(f.verts[rep.u].nonTreeAdj, bestRep)
 		f.verts[rep.v].nonTreeAdj = removeAdj(f.verts[rep.v].nonTreeAdj, bestRep)
@@ -1345,13 +1397,13 @@ func (f *connForest) cutTreeEdgeTierL(eid EdgeID, u, v RawID, oldC ClassID, preL
 		f.attachTreeEdge(bestRep)
 		eLCT := f.allocLCTEdge(bestRep, rep.rank, rep.epoch)
 		rep.lctEdge = eLCT
-		lctLinkEdge(f.verts[rep.u].lct, f.verts[rep.v].lct, eLCT)
+		lctLinkEdge(f.lctArena, f.verts[rep.u].lct, f.verts[rep.v].lct, eLCT)
 
 		heUV := f.allocETTEdge(bestRep)
 		heVU := f.allocETTEdge(bestRep)
 		rep.heUV = heUV
 		rep.heVU = heVU
-		ettLink(f.verts[rep.u].ett, f.verts[rep.v].ett, heUV, heVU, oldHdr)
+		ettLink(f.ettArena, f.hdrArena, f.verts[rep.u].ett, f.verts[rep.v].ett, heUV, heVU, oldHdrIdx)
 
 		f.stats.ZeroCascadeSwaps++
 		return cutResult{
@@ -1363,22 +1415,27 @@ func (f *connForest) cutTreeEdgeTierL(eid EdgeID, u, v RawID, oldC ClassID, preL
 		}
 	}
 
-	// TRUE SPLIT! Register newHdr in tierL, suspend all crossing higher-rank non-tree edges.
-	f.tierL[newC] = newHdr
+	// TRUE SPLIT! Allocate & attach newHdrIdx, suspend all crossing higher-rank non-tree edges.
+	newC := f.allocClassID()
+	newHdrIdx := f.allocHeader(newC)
+	attachHeader(f.ettArena, f.hdrArena, smallRoot, newHdrIdx)
+	f.tierL[newC] = newHdrIdx
 	for _, ce := range crossing {
 		f.suspendNonTreeEdge(ce)
 	}
-	smallMembers := make([]RawID, 0, smallRoot.subSize)
-	ettForEachVertex(smallRoot, func(x RawID) {
+	smallSize := int(f.ettArena[smallRoot].subSize)
+	largeSize := int(f.ettArena[largeRoot].subSize)
+	smallMembers := make([]RawID, 0, smallSize)
+	ettForEachVertex(f.ettArena, smallRoot, func(x RawID) {
 		smallMembers = append(smallMembers, x)
 	})
 
 	// Hysteresis demotion back to Tier-S for any split half with size <= DemoteThreshold!
-	if smallRoot.subSize <= f.cfg.DemoteThreshold {
-		f.demoteTierLToTierS(newHdr)
+	if smallSize <= f.cfg.DemoteThreshold {
+		f.demoteTierLToTierS(newHdrIdx)
 	}
-	if largeRoot.subSize <= f.cfg.DemoteThreshold {
-		f.demoteTierLToTierS(oldHdr)
+	if largeSize <= f.cfg.DemoteThreshold {
+		f.demoteTierLToTierS(oldHdrIdx)
 	}
 
 	f.stats.Splits++
@@ -1421,8 +1478,10 @@ func (f *connForest) forEachActiveUseInClass(c ClassID, fn func(RawID)) {
 		}
 		return
 	}
-	if hdr, ok := f.tierL[c]; ok && hdr.ettRoot != nil {
-		ettForEachActiveUse(hdr.ettRoot, fn)
+	if hIdx, ok := f.tierL[c]; ok {
+		if root := f.hdrArena[hIdx].ettRoot; root != nilETT {
+			ettForEachActiveUse(f.ettArena, root, fn)
+		}
 	}
 }
 
@@ -1460,14 +1519,15 @@ func (f *connForest) checkInvariants() error {
 		}
 	}
 
-	for cid, hdr := range f.tierL {
+	for cid, hIdx := range f.tierL {
+		hdr := &f.hdrArena[hIdx]
 		if hdr.classID != cid {
 			return fmt.Errorf("tierL header classID mismatch: map=%d hdr=%d", cid, hdr.classID)
 		}
-		if err := ettVerifyTree(hdr.ettRoot, hdr); err != nil {
+		if err := ettVerifyTree(f.ettArena, f.hdrArena, hdr.ettRoot, hIdx); err != nil {
 			return fmt.Errorf("tierL class %d ETT invalid: %w", cid, err)
 		}
-		ettForEachVertex(hdr.ettRoot, func(v RawID) {
+		ettForEachVertex(f.ettArena, hdr.ettRoot, func(v RawID) {
 			seenVerts[v] = cid
 		})
 	}

@@ -259,6 +259,7 @@ type Engine struct {
 	deltaAttrs    map[NodeAttr]struct{}
 	matchScratch  matchState
 	deltaScratch  semiNaiveDelta
+	wcoj          wcojCache
 
 	// Reusable per-Engine scratch buffers for zero-alloc diffing, merge/split, and Phase-1 over-deletion.
 	scratchStamp         uint32
@@ -504,6 +505,7 @@ func (e *Engine) resetDerivedState() {
 		}
 		clear(e.quotByCol)
 	}
+	e.wcoj.reset()
 	if cap(e.vertexFactUses) >= n {
 		oldLen := len(e.vertexFactUses)
 		e.vertexFactUses = e.vertexFactUses[:n]
@@ -2993,6 +2995,7 @@ func (e *Engine) setTermOpClass(t RawID, cid ClassID) {
 		e.termsByOpClass[k] = e.allocRawSet()
 	}
 	e.termsByOpClass[k][t] = struct{}{}
+	e.wcoj.bumpOp(op)
 }
 
 func (e *Engine) moveTermOpClass(t RawID, newC ClassID) {
@@ -3081,6 +3084,7 @@ func (e *Engine) insertFactQuotIndex(fk FactKey, ck canonFactKey) {
 			}
 			e.quotByCol[rck][ck] = struct{}{}
 		}
+		e.wcoj.bumpRel(ck.Rel)
 	}
 	bucket[fk] = struct{}{}
 }
@@ -3108,6 +3112,7 @@ func (e *Engine) removeFactQuotIndex(fk FactKey, ck canonFactKey) {
 				}
 			}
 		}
+		e.wcoj.bumpRel(ck.Rel)
 	}
 }
 
@@ -3139,6 +3144,7 @@ func (e *Engine) seedAllToDelta() {
 }
 
 func (e *Engine) saturatePhase3() {
+	e.wcoj.bumpGlobal()
 	for len(e.pendingUnions) > 0 || len(e.deltaFacts) > 0 || len(e.deltaTerms) > 0 || len(e.deltaClasses) > 0 || len(e.deltaAttrs) > 0 {
 		// 1. Drain all pending unions & congruence merges to congruence closure first!
 		for len(e.pendingUnions) > 0 {
@@ -3237,6 +3243,7 @@ func (e *Engine) saturatePhase3() {
 }
 
 func (e *Engine) handleMergeInPhase3(res addEdgeResult) {
+	e.wcoj.bumpGlobal()
 	keptC := res.keptClass
 	dropC := res.droppedClass
 
@@ -3625,7 +3632,7 @@ func (e *Engine) matchDFS(rIdx int, used uint64, ms *matchState) {
 	r := &e.rules[rIdx]
 	n := len(r.Body)
 
-	// Pick the best next unmatched body atom (most constrained / already-bound filter first!).
+	// Pick the best next unmatched body atom using cardinality-aware WCOJ scoring + O(1) fail-fast.
 	bestIdx := -1
 	bestScore := 1 << 30
 	for i := 0; i < n; i++ {
@@ -3633,7 +3640,10 @@ func (e *Engine) matchDFS(rIdx int, used uint64, ms *matchState) {
 			continue
 		}
 		atom := r.Body[i]
-		score := e.atomSelectivity(atom, ms.bound)
+		score, ok := e.wcojAtomScore(atom, ms)
+		if !ok {
+			return
+		}
 		if score < bestScore {
 			bestScore = score
 			bestIdx = i
@@ -3641,6 +3651,9 @@ func (e *Engine) matchDFS(rIdx int, used uint64, ms *matchState) {
 	}
 	if bestIdx == -1 {
 		e.executeRuleActions(rIdx, ms)
+		return
+	}
+	if bestScore > 5 && e.tryWCOJJoinVar(rIdx, used, ms) {
 		return
 	}
 
@@ -3935,31 +3948,7 @@ func (e *Engine) matchRelAtom(rIdx int, nextUsed uint64, atom BodyAtom, ms *matc
 		}
 		// Pick the minimum-rank concrete witness tuple from this canonical bucket!
 		// (O(1) per canonical bucket avoids O(|C|^2) blowup while preserving exact Quotient-Isomorphism!)
-		var bestFK FactKey
-		bestR := infRank
-		found := false
-		for fk := range bucket {
-			fr := e.factRank[fk]
-			if !found || fr < bestR {
-				bestR = fr
-				bestFK = fk
-				found = true
-				if bestR == 0 {
-					// Check if it also avoids extra eqPairs (exact concrete match)!
-					exact := true
-					for col := uint8(0); col < atom.Arity; col++ {
-						vIdx := atom.Vars[col]
-						if (ms.bound&(1<<vIdx)) != 0 && ms.vars[vIdx] != fk.Args[col] {
-							exact = false
-							break
-						}
-					}
-					if exact {
-						break
-					}
-				}
-			}
-		}
+		bestFK, found := e.pickBestFactWitness(atom, ms, bucket)
 		if !found {
 			return
 		}
@@ -4029,26 +4018,52 @@ func (e *Engine) matchTermAtom(rIdx int, nextUsed uint64, atom BodyAtom, ms *mat
 		return
 	}
 	// If all children are bound (Arity >= 1), look up exact sigBucket!
+	// If only a subset of children are bound, use the columnar WCOJ child-class CSR inverted index
+	// instead of full-table scanning activeTermByOp[atom.Op].
 	if atom.Arity > 0 {
 		allChBound := true
 		sk := sigKey{Op: atom.Op, Arity: atom.Arity}
+		hasChildBound := false
 		for i := uint8(0); i < atom.Arity; i++ {
 			vIdx := atom.Vars[i+1]
 			if (ms.bound & (1 << vIdx)) == 0 {
 				allChBound = false
-				break
+				continue
 			}
 			c := e.forest.find(ms.vars[vIdx])
 			if c == InvalidClass {
 				return
 			}
 			sk.Args[i] = c
+			hasChildBound = true
 		}
 		if allChBound {
-			if b := e.buckets.buckets[sk]; b != nil {
-				for cur := b.head; cur != InvalidRaw; cur = e.buckets.nodes[cur].next {
+			if head, ok := e.buckets.lookupHead(sk); ok {
+				for cur := head; cur != InvalidRaw; cur = e.buckets.nodes[cur].next {
 					tryTerm(cur)
 				}
+			}
+			return
+		}
+		if hasChildBound {
+			var bestList []RawID
+			bestLen := 1 << 30
+			for i := uint8(0); i < atom.Arity; i++ {
+				vIdx := atom.Vars[i+1]
+				if (ms.bound & (1 << vIdx)) == 0 {
+					continue
+				}
+				cands := e.wcojTermsByOpArg(atom.Op, i, sk.Args[i])
+				if len(cands) == 0 {
+					return
+				}
+				if len(cands) < bestLen {
+					bestLen = len(cands)
+					bestList = cands
+				}
+			}
+			for _, t := range bestList {
+				tryTerm(t)
 			}
 			return
 		}

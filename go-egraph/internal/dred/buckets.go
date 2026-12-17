@@ -5,21 +5,23 @@ import "fmt"
 
 // dllNode stores intrusive doubly-linked list links for a composite term inside its sigBucket.
 // Keeping bucket chains degree <= 2 gives O(1) edge mutation on departure without star-anchor
-// shattering or O(m^2) clique edges.
+// shattering or O(m^2) clique edges. Strictly pointer-free (noscan).
 type dllNode struct {
-	inBucket bool
 	sig      sigKey
 	prev     RawID
 	next     RawID
 	prevEdge EdgeID // congruence edge connecting (prev, self) if != InvalidEdge
 	nextEdge EdgeID // congruence edge connecting (self, next) if != InvalidEdge
+	inBucket bool
+	_        [3]byte
 }
 
 // sigBucket holds the head and tail of a doubly-linked chain of congruent terms sharing one sigKey.
+// Strictly pointer-free (noscan), stored in bucketStore.bucketArena (index 0 = nil sentinel).
 type sigBucket struct {
 	head  RawID
 	tail  RawID
-	count int
+	count uint32
 }
 
 // pendingSplice records a gap (u, v) left in a sigBucket when an intermediate term departed during
@@ -31,32 +33,35 @@ type pendingSplice struct {
 }
 
 // bucketStore manages canonical signature buckets, per-child parent indices, and DLL congruence chains.
+// All sigBucket structs live in a flat noscan uint32 arena so map[sigKey]uint32 has zero heap-pointer values.
 type bucketStore struct {
-	buckets     map[sigKey]*sigBucket
-	bucketPool  []*sigBucket
-	nodes       []dllNode // indexed by RawID
-	parentTerms [][]RawID // indexed by child RawID -> deduplicated list of active parent RawIDs
+	buckets     map[sigKey]uint32 // 1-based index into bucketArena (0 = absent)
+	bucketArena []sigBucket       // index 0 reserved as nil sentinel
+	bucketFree  []uint32          // reusable 1-based indices
+	nodes       []dllNode         // indexed by RawID
+	parentTerms [][]RawID         // indexed by child RawID -> deduplicated list of active parent RawIDs
 }
-
-const maxBucketPool = 4096
 
 func newBucketStore() *bucketStore {
 	return &bucketStore{
-		buckets: make(map[sigKey]*sigBucket),
+		buckets:     make(map[sigKey]uint32),
+		bucketArena: make([]sigBucket, 1, 64),
 	}
 }
 
 func (bs *bucketStore) reset(numTerms int) {
-	if bs.buckets == nil {
-		bs.buckets = make(map[sigKey]*sigBucket)
+	if bs.buckets == nil || len(bs.buckets) > 64 {
+		bs.buckets = make(map[sigKey]uint32)
 	} else {
-		for _, b := range bs.buckets {
-			if len(bs.bucketPool) < maxBucketPool {
-				bs.bucketPool = append(bs.bucketPool, b)
-			}
-		}
 		clear(bs.buckets)
 	}
+	if len(bs.bucketArena) == 0 {
+		bs.bucketArena = make([]sigBucket, 1, 64)
+	} else {
+		bs.bucketArena = bs.bucketArena[:1]
+	}
+	bs.bucketFree = bs.bucketFree[:0]
+
 	if cap(bs.nodes) >= numTerms {
 		bs.nodes = bs.nodes[:numTerms]
 	} else {
@@ -83,6 +88,14 @@ func (bs *bucketStore) reset(numTerms int) {
 	} else {
 		bs.parentTerms = make([][]RawID, numTerms)
 	}
+}
+
+func (bs *bucketStore) lookupHead(sig sigKey) (RawID, bool) {
+	idx := bs.buckets[sig]
+	if idx == 0 {
+		return InvalidRaw, false
+	}
+	return bs.bucketArena[idx].head, true
 }
 
 func (bs *bucketStore) ensureTerm(id RawID) {
@@ -192,19 +205,17 @@ func (bs *bucketStore) insert(u RawID, sig sigKey) RawID {
 	if nd.inBucket {
 		panic(fmt.Sprintf("egglog: term %d inserted into bucket twice", u))
 	}
-	b := bs.buckets[sig]
-	if b == nil {
-		if n := len(bs.bucketPool); n > 0 {
-			b = bs.bucketPool[n-1]
-			bs.bucketPool[n-1] = nil
-			bs.bucketPool = bs.bucketPool[:n-1]
-			b.head = u
-			b.tail = u
-			b.count = 1
+	idx := bs.buckets[sig]
+	if idx == 0 {
+		if n := len(bs.bucketFree); n > 0 {
+			idx = bs.bucketFree[n-1]
+			bs.bucketFree = bs.bucketFree[:n-1]
+			bs.bucketArena[idx] = sigBucket{head: u, tail: u, count: 1}
 		} else {
-			b = &sigBucket{head: u, tail: u, count: 1}
+			idx = uint32(len(bs.bucketArena))
+			bs.bucketArena = append(bs.bucketArena, sigBucket{head: u, tail: u, count: 1})
 		}
-		bs.buckets[sig] = b
+		bs.buckets[sig] = idx
 		*nd = dllNode{
 			inBucket: true,
 			sig:      sig,
@@ -215,6 +226,7 @@ func (bs *bucketStore) insert(u RawID, sig sigKey) RawID {
 		}
 		return InvalidRaw
 	}
+	b := &bs.bucketArena[idx]
 	prevTail := b.tail
 	bs.nodes[prevTail].next = u
 	b.tail = u
@@ -284,7 +296,11 @@ func (bs *bucketStore) unlink(u RawID) (unlinkResult, bool) {
 		prevEdge: nd.prevEdge,
 		nextEdge: nd.nextEdge,
 	}
-	b := bs.buckets[nd.sig]
+	idx := bs.buckets[nd.sig]
+	var b *sigBucket
+	if idx != 0 {
+		b = &bs.bucketArena[idx]
+	}
 	if res.prev != InvalidRaw {
 		bs.nodes[res.prev].next = res.next
 		bs.nodes[res.prev].nextEdge = InvalidEdge
@@ -301,9 +317,7 @@ func (bs *bucketStore) unlink(u RawID) (unlinkResult, bool) {
 		b.count--
 		if b.count == 0 {
 			delete(bs.buckets, nd.sig)
-			if len(bs.bucketPool) < maxBucketPool {
-				bs.bucketPool = append(bs.bucketPool, b)
-			}
+			bs.bucketFree = append(bs.bucketFree, idx)
 		}
 	}
 	*nd = dllNode{
@@ -340,13 +354,17 @@ func (bs *bucketStore) checkInvariants(
 	validCongEdge func(EdgeID, RawID, RawID) bool,
 ) error {
 	seen := make(map[RawID]bool)
-	for sig, b := range bs.buckets {
-		if b.count <= 0 || b.head == InvalidRaw || b.tail == InvalidRaw {
+	for sig, idx := range bs.buckets {
+		if idx == 0 || int(idx) >= len(bs.bucketArena) {
+			return fmt.Errorf("sigBucket %+v has invalid arena idx %d", sig, idx)
+		}
+		b := &bs.bucketArena[idx]
+		if b.count == 0 || b.head == InvalidRaw || b.tail == InvalidRaw {
 			return fmt.Errorf("sigBucket %+v has invalid count=%d head=%d tail=%d", sig, b.count, b.head, b.tail)
 		}
 		cur := b.head
 		prev := InvalidRaw
-		cnt := 0
+		var cnt uint32
 		for cur != InvalidRaw {
 			if seen[cur] {
 				return fmt.Errorf("sigBucket cycle or duplicate term %d", cur)
